@@ -1,0 +1,133 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { GameItem } from "../models.slint";
+import { IconButton } from "buttons.slint";
+import { GameCard } from "game-card.slint";
+
+component ShelfArrow inherits Rectangle {
+    in property <string> icon;
+    callback clicked();
+
+    width: Theme.home-margin;
+    Icon { commands: root.icon; color: touch.has-hover ? Theme.text : Theme.text-muted; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RecentActions inherits Rectangle {
+    in property <bool> installed;
+    callback primary();
+    callback menu(x: length, y: length);
+
+    function show-menu() {
+        root.menu(root.absolute-position.x, root.absolute-position.y + root.height);
+    }
+
+    height: Theme.control-height;
+    border-radius: Theme.radius-md;
+    border-width: Theme.hairline;
+    border-color: Theme.border;
+    background: Theme.surface;
+
+    HorizontalLayout {
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-md;
+            background: main.has-hover ? Theme.hover : transparent;
+            HorizontalLayout {
+                alignment: center;
+                spacing: Theme.space-xs;
+                Icon {
+                    commands: root.installed ? Icons.play : Icons.download;
+                    filled: root.installed;
+                    size: Theme.icon-sm;
+                }
+                Text {
+                    text: root.installed ? "JOGAR" : "INSTALAR";
+                    color: Theme.text;
+                    font-size: Theme.font-sm;
+                    vertical-alignment: center;
+                }
+            }
+            main := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.primary(); }
+            }
+        }
+        IconButton {
+            icon: Icons.chevron-down;
+            icon-size: Theme.icon-sm;
+            button-width: Theme.icon-size;
+            clicked => { root.show-menu(); }
+        }
+        Rectangle { width: Theme.hairline; background: Theme.border; }
+        IconButton {
+            icon: Icons.more;
+            icon-size: Theme.icon-sm;
+            filled: true;
+            clicked => { root.show-menu(); }
+        }
+    }
+}
+
+// A seleção persiste quando o ponteiro desce da capa para as ações.
+export component RecentShelf inherits Rectangle {
+    in property <[GameItem]> games;
+    in property <bool> compact;
+    callback open-game(id: string);
+    callback play-game(id: string);
+    callback context-requested(game: GameItem, x: length, y: length);
+
+    property <length> available: root.width - 2 * Theme.home-margin;
+    property <int> columns: Theme.cover-columns(root.available, root.compact ? Theme.compact-recent-min-width : Theme.recent-min-width);
+    property <length> card-width: Theme.cover-width(root.available, root.columns);
+    property <length> card-height: root.card-width * Theme.recent-aspect;
+    property <int> offset;
+    property <int> last-offset: max(0, root.games.length - root.columns);
+    property <int> first: min(root.offset, root.last-offset);
+    property <int> pointed;
+    property <int> selected: clamp(root.pointed, root.first, min(root.first + root.columns, root.games.length) - 1);
+
+    height: root.card-height + Theme.control-height;
+    for game[index] in root.games: Rectangle {
+        visible: index >= root.first && index < root.first + root.columns;
+        width: root.card-width;
+        x: Theme.home-margin + (index - root.first) * (root.card-width + Theme.space-lg);
+        GameCard {
+            y: 0;
+            height: root.card-height;
+            title: game.title;
+            cover: game.cover;
+            installed: game.installed;
+            selected: index == root.selected;
+            changed hovered => { if self.hovered { root.pointed = index; } }
+            clicked => { root.open-game(game.id); }
+            context-requested(x, y) => { root.context-requested(game, x, y); }
+        }
+        if index == root.selected: RecentActions {
+            y: root.card-height - Theme.card-lift;
+            installed: game.installed;
+            primary => {
+                if game.installed { root.play-game(game.id); }
+                else { root.open-game(game.id); }
+            }
+            menu(x, y) => { root.context-requested(game, x, y); }
+        }
+    }
+    if root.first > 0: ShelfArrow {
+        x: 0;
+        height: root.card-height;
+        icon: Icons.chevron-left;
+        clicked => { root.offset = max(0, root.first - root.columns); root.pointed = root.offset; }
+    }
+    if root.first < root.last-offset: ShelfArrow {
+        // Deixa livre a área de toque da barra de rolagem vertical.
+        width: Theme.home-margin - Theme.space-sm;
+        x: parent.width - Theme.home-margin;
+        height: root.card-height;
+        icon: Icons.chevron-right;
+        clicked => { root.offset = min(root.last-offset, root.first + root.columns); root.pointed = root.offset; }
+    }
+}

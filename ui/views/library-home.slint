@@ -1,72 +1,127 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
 import { GameItem } from "../models.slint";
-import { Caption } from "../components/text.slint";
 import { GameCard } from "../components/game-card.slint";
+import { RecentShelf } from "../components/recent-shelf.slint";
 
-component ShelfHeading inherits Caption {
+component ShelfHeading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> icon;
+    alignment: start;
     height: Theme.shelf-heading-height;
-    font-size: Theme.font-sm;
-    vertical-alignment: center;
+    spacing: Theme.space-sm;
+    Text {
+        text: root.title;
+        font-size: Theme.font-md;
+        font-weight: Theme.weight-medium;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    Icon { commands: root.icon; size: Theme.icon-sm; color: Theme.text-muted; }
 }
 
-// Tela Início: prateleira de jogos recentes e a grade de capas.
+component SortLabel inherits HorizontalLayout {
+    horizontal-stretch: 0;
+    alignment: end;
+    spacing: Theme.space-md;
+    Text {
+        text: "ORDENAR POR:";
+        color: Theme.text-muted;
+        font-size: Theme.font-sm;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        width: Theme.sort-width;
+        Rectangle {
+            height: Theme.chip-height;
+            border-radius: Theme.radius-md;
+            border-width: Theme.hairline;
+            border-color: Theme.border;
+            background: Theme.surface;
+            HorizontalLayout {
+                padding-left: Theme.space-md;
+                padding-right: Theme.space-sm;
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Alfabética (A-Z)";
+                    font-size: Theme.font-sm;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                Icon { commands: Icons.chevron-down; size: Theme.icon-sm; color: Theme.text-muted; }
+            }
+        }
+    }
+}
+
 export component LibraryHome inherits Rectangle {
     in property <[GameItem]> games;
     in property <[GameItem]> recent;
     in property <string> heading;
     in property <bool> loading;
     callback open-game(id: string);
+    callback play-game(id: string);
     callback context-requested(game: GameItem, x: length, y: length);
 
-    // A grade é calculada à mão: quantas colunas cabem e o tamanho que cada capa
-    // assume para preencher a largura inteira.
-    property <length> gap: Theme.space-lg;
-    property <length> margin: Theme.space-xl;
-    property <length> available: root.width - 2 * root.margin;
-    property <int> columns: max(1, Math.floor((root.available + root.gap) / (Theme.card-min-width + root.gap)));
-    property <length> card-width: (root.available - (root.columns - 1) * root.gap) / root.columns;
+    property <length> shelf-width: root.width - Theme.space-sm;
+    property <length> available: root.shelf-width - 2 * Theme.home-margin;
+    property <int> columns: Theme.cover-columns(root.available, Theme.card-min-width);
+    property <length> card-width: Theme.cover-width(root.available, root.columns);
     property <length> card-height: root.card-width * Theme.card-aspect;
-    property <bool> has-recent: root.recent.length > 0;
-    property <length> recent-height: root.has-recent ? Theme.shelf-heading-height + root.card-height + root.margin : 0;
-    property <length> grid-y: root.margin + root.recent-height + Theme.shelf-heading-height;
-    property <int> rows: Math.ceil(root.games.length / root.columns);
+    property <int> rows: ceil(root.games.length / root.columns);
+    property <length> grid-y: grid-heading.y + grid-heading.height + Theme.space-sm;
 
-    background: Theme.base;
+    background: Theme.backdrop(self.width, self.height);
 
     ScrollView {
         content-width: root.width;
-        content-height: root.grid-y + root.rows * (root.card-height + root.gap) + root.margin;
+        content-height: root.grid-y + root.rows * (root.card-height + Theme.space-lg) + Theme.space-md;
 
-        if root.has-recent: ShelfHeading {
-            x: root.margin;
-            y: root.margin;
-            text: "JOGOS RECENTES";
+        title := Text {
+            x: Theme.home-margin;
+            y: Theme.space-lg;
+            height: Theme.shelf-heading-height;
+            text: "Início";
+            color: Theme.text;
+            font-size: Theme.font-heading;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
         }
 
-        // A prateleira tem uma linha só: mostra o que couber nas colunas.
-        for game[index] in root.recent: GameCard {
-            visible: index < root.columns;
-            x: root.margin + index * (root.card-width + root.gap);
-            y: root.margin + Theme.shelf-heading-height;
-            width: root.card-width;
-            height: root.card-height;
-            title: game.title;
-            cover: game.cover;
-            installed: game.installed;
-            clicked => { root.open-game(game.id); }
-            context-requested(x, y) => { root.context-requested(game, x, y); }
+        recent-heading := ShelfHeading {
+            visible: root.recent.length > 0;
+            x: Theme.home-margin;
+            y: title.y + title.height;
+            title: "JOGOS RECENTES";
+            icon: Icons.chevron-right;
         }
 
-        ShelfHeading {
-            x: root.margin;
-            y: root.margin + root.recent-height;
-            text: root.heading + " (" + root.games.length + ")";
+        shelf := RecentShelf {
+            visible: root.recent.length > 0;
+            x: 0;
+            y: recent-heading.y + recent-heading.height;
+            width: root.shelf-width;
+            games: root.recent;
+            compact: root.height < Theme.compact-library-height;
+            open-game(id) => { root.open-game(id); }
+            play-game(id) => { root.play-game(id); }
+            context-requested(game, x, y) => { root.context-requested(game, x, y); }
+        }
+
+        grid-heading := HorizontalLayout {
+            x: Theme.home-margin;
+            y: shelf.visible ? shelf.y + shelf.height : title.y + title.height;
+            width: root.available;
+            height: Theme.shelf-heading-height;
+            ShelfHeading { title: root.heading; icon: Icons.chevron-down; }
+            Rectangle { horizontal-stretch: 1; }
+            SortLabel { }
         }
 
         for game[index] in root.games: GameCard {
-            x: root.margin + Math.mod(index, root.columns) * (root.card-width + root.gap);
-            y: root.grid-y + Math.floor(index / root.columns) * (root.card-height + root.gap);
+            x: Theme.home-margin + Math.mod(index, root.columns) * (root.card-width + Theme.space-lg);
+            y: root.grid-y + floor(index / root.columns) * (root.card-height + Theme.space-lg);
             width: root.card-width;
             height: root.card-height;
             title: game.title;

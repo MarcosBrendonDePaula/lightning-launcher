@@ -21,7 +21,7 @@ export component TextField {
             border-radius: Theme.radius-sm;
             border-width: Theme.hairline;
             border-color: input.has-focus ? Theme.accent : Theme.border;
-            background: Theme.base;
+            background: Theme.input;
             animate border-color { duration: Theme.fast; }
 
             HorizontalLayout {
@@ -31,7 +31,7 @@ export component TextField {
 
                 if root.icon != "": Icon {
                     commands: root.icon;
-                    size: Theme.icon-sm;
+                    size: Theme.icon-size;
                     color: Theme.text-muted;
                 }
 

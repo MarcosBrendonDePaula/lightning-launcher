@@ -6,7 +6,6 @@ import { ContextTouchArea } from "context-touch-area.slint";
 export component GameRow inherits Rectangle {
     in property <string> title;
     in property <image> icon;
-    in property <bool> installed;
     in property <bool> selected;
     in property <bool> downloading;
     callback clicked();
@@ -15,6 +14,7 @@ export component GameRow inherits Rectangle {
 
     height: Theme.row-height;
     background: root.selected ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    border-radius: Theme.radius-md;
     animate background { duration: Theme.fast; }
 
     Rectangle {
@@ -48,7 +48,7 @@ export component GameRow inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.title;
-            color: root.selected ? Theme.text : root.installed ? Theme.text : Theme.text-muted;
+            color: Theme.text;
             font-size: Theme.font-md;
             vertical-alignment: center;
             overflow: elide;
@@ -62,6 +62,7 @@ export component GameRow inherits Rectangle {
     }
 
     touch := ContextTouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
         double-clicked => { root.double-clicked(); }
         context-requested(x, y) => { root.context-requested(x, y); }

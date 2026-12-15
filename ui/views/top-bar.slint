@@ -16,10 +16,16 @@ component AccountChip inherits Rectangle {
         padding-left: Theme.space-md;
         padding-right: Theme.space-md;
         spacing: Theme.space-sm;
-        Icon {
-            commands: Icons.user;
-            size: Theme.icon-sm;
-            color: Theme.accent;
+        Rectangle {
+            width: Theme.avatar-size;
+            Rectangle {
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.empty-cover;
+                border-width: Theme.hairline;
+                border-color: Theme.cover-border;
+                Icon { commands: Icons.user; color: Theme.focus-ring; }
+            }
         }
         Text {
             text: root.display-name;
@@ -64,7 +70,7 @@ export component TopBar inherits Rectangle {
 
     property <[MenuGroup]> menus: [
         {
-            title: "Launcher",
+            title: "Fast Launcher",
             entries: [
                 { id: "refresh", label: "Atualizar biblioteca" },
                 { id: "account", label: "Conta", has-submenu: true },
@@ -104,15 +110,16 @@ export component TopBar inherits Rectangle {
     ];
 
     height: Theme.menu-bar-height + Theme.nav-bar-height;
-    background: Theme.surface;
+    background: Theme.navigation;
 
     VerticalLayout {
         Rectangle {
             height: Theme.menu-bar-height;
-            background: Theme.base;
+            background: Theme.chrome;
             HorizontalLayout {
-                padding-left: Theme.space-sm;
-                spacing: Theme.space-sm;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-md;
+                Icon { commands: Icons.bolt; filled: true; color: Theme.accent; }
                 MenuStrip {
                     menus: root.menus;
                     activated(id) => { root.action(id); }
@@ -135,33 +142,31 @@ export component TopBar inherits Rectangle {
 
         HorizontalLayout {
             height: Theme.nav-bar-height;
-            padding-left: Theme.space-md;
+            padding-left: Theme.space-xxl;
             padding-right: Theme.space-lg;
-            spacing: Theme.space-sm;
-            IconButton {
+            spacing: Theme.space-lg;
+            if root.game-open || root.store-active: IconButton {
                 icon: Icons.chevron-left;
-                enabled: root.game-open || root.store-active;
                 clicked => { root.action("home"); }
             }
             TabButton {
+                font-size: Theme.font-xl;
                 text: "LOJA";
                 active: root.store-active;
                 clicked => { root.action("store"); }
             }
             TabButton {
+                font-size: Theme.font-xl;
                 text: "BIBLIOTECA";
                 active: !root.store-active;
                 clicked => { root.action("home"); }
             }
             Rectangle { horizontal-stretch: 1; }
-            Text {
-                text: "FAST LAUNCHER";
-                color: Theme.text-dim;
-                font-size: Theme.font-sm;
-                font-weight: Theme.weight-bold;
-                letter-spacing: Theme.label-tracking;
-                vertical-alignment: center;
-            }
         }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.hairline;
+        background: Theme.border;
     }
 }

@@ -1,38 +1,57 @@
 // Tokens de design: toda cor, tamanho, espaçamento e duração da interface sai daqui.
 export global Theme {
     // Superfícies, da mais funda à mais elevada.
-    out property <color> base: #0e1018;
-    out property <color> surface: #141724;
-    out property <color> raised: #1c2031;
-    out property <color> overlay: #23283c;
-    out property <color> border: #2c3250;
-    out property <color> scrim: #05060bcc;
+    out property <color> base: #0b1927;
+    out property <color> surface: #0f1e2dee;
+    out property <color> raised: #1c2e42;
+    out property <color> overlay: #203247;
+    out property <color> border: #ffffff25;
+    out property <color> scrim: #050c16bc;
     out property <color> hover: #ffffff12;
 
+    public pure function backdrop(w: length, h: length) -> brush {
+        let x = w * 0.58;
+        let y = h * 0.21;
+        return @radial-gradient(circle at x y, #293d5c 0%, #192c43 48%, base 100%);
+    }
+    out property <brush> chrome: @linear-gradient(100deg, #08121c, #101c2e 55%, #0a1520);
+    out property <brush> navigation: @linear-gradient(100deg, #111f2d, #192940 60%, #142232);
+    out property <brush> sidebar: @linear-gradient(155deg, #101d2a, #0a1723);
+    out property <brush> empty-cover: @linear-gradient(145deg, #294965, #152a41 54%, #0d1928);
+    out property <brush> panel: @linear-gradient(155deg, #20334a, #142334);
+    out property <color> input: #ffffff08;
+    out property <color> highlighted: #ffffff14;
+    out property <color> focus-ring: #90c5ff;
+    out property <color> glow: #2985ffaa;
+    out property <color> shadow: #030b1590;
+    out property <color> cover-border: #ffffff36;
+
     // Texto.
-    out property <color> text: #e9ebf5;
-    out property <color> text-muted: #9aa1bd;
-    out property <color> text-dim: #626a88;
+    out property <color> text: #f2f5fa;
+    out property <color> text-muted: #c0cbd7;
+    out property <color> text-dim: #9caabc;
     out property <color> text-on-accent: #ffffff;
 
     // Cores de ação.
-    out property <color> accent: #8794ff;
-    out property <color> accent-strong: #5866e8;
-    out property <color> accent-soft: #8794ff38;
-    out property <color> play: #2fae68;
+    out property <color> accent: #2394ff;
+    out property <color> accent-strong: #1479df;
+    out property <color> accent-soft: #428bf233;
+    out property <color> play: accent-strong;
     out property <color> danger: #f07272;
-    out property <color> disabled: #2f3447;
+    out property <color> disabled: #344252;
 
     // Tipografia.
+    out property <string> font-family: "Segoe UI";
+    out property <length> font-heading: 24px;
     out property <length> font-xs: 11px;
     out property <length> font-sm: 12px;
     out property <length> font-md: 13px;
     out property <length> font-lg: 15px;
     out property <length> font-xl: 19px;
     out property <length> font-hero: 34px;
-    out property <length> label-tracking: 1px;
+    out property <length> label-tracking: 0.2px;
     out property <int> weight-medium: 600;
-    out property <int> weight-bold: 800;
+    out property <int> weight-bold: 650;
 
     // Espaçamentos.
     out property <length> space-xs: 4px;
@@ -43,9 +62,9 @@ export global Theme {
     out property <length> space-xxl: 32px;
 
     // Cantos e traços.
-    out property <length> radius-sm: 3px;
+    out property <length> radius-sm: 6px;
     out property <length> radius-md: 6px;
-    out property <length> radius-lg: 12px;
+    out property <length> radius-lg: 8px;
     out property <length> hairline: 1px;
     out property <length> outline: 2px;
     out property <length> selection-bar: 3px;
@@ -71,20 +90,45 @@ export global Theme {
     out property <length> dialog-width: 420px;
 
     // Estrutura da janela.
-    out property <length> menu-bar-height: 32px;
-    out property <length> nav-bar-height: 50px;
-    out property <length> sidebar-width: 280px;
-    out property <length> downloads-bar-height: 50px;
-    out property <length> downloads-width: 380px;
-    out property <length> row-height: 36px;
-    out property <length> row-cover-width: 21px;
+    out property <length> window-width: 1180px;
+    out property <length> window-height: 740px;
+    out property <length> window-min-width: 820px;
+    out property <length> window-min-height: 560px;
+    out property <length> sidebar-min-width: 210px;
+    out property <length> home-margin: 28px;
+    out property <length> recent-min-width: 150px;
+    out property <length> compact-recent-min-width: 124px;
+    out property <length> compact-library-height: 500px;
+    out property <float> recent-aspect: 1.65;
+    out property <length> shadow-blur: 10px;
+    out property <length> shadow-offset: 4px;
+    out property <length> avatar-size: 28px;
+    out property <length> sort-width: 180px;
+    out property <length> chip-height: 28px;
+
+    out property <length> menu-bar-height: 37px;
+    out property <length> nav-bar-height: 52px;
+    out property <length> sidebar-width: 298px;
+    public pure function downloads-bar-height(window-height: length) -> length {
+        return clamp(window-height * 0.085, 54px, 86px);
+    }
+    out property <length> downloads-width: 654px;
+    out property <length> row-height: 33px;
+    out property <length> row-cover-width: 27px;
     out property <length> row-cover-height: 28px;
 
-    // Grade do Início: as capas são verticais (3:4).
-    out property <length> card-min-width: 150px;
-    out property <float> card-aspect: 4 / 3;
+    // Largura uniforme, distribuindo entre as capas o espaço restante da linha.
+    public pure function cover-columns(available: length, minimum: length) -> int {
+        return max(1, floor((available + space-lg) / (minimum + space-lg)));
+    }
+    public pure function cover-width(available: length, columns: int) -> length {
+        return (available + space-lg) / columns - space-lg;
+    }
+    // Capas verticais da grade.
+    out property <length> card-min-width: 128px;
+    out property <float> card-aspect: 1.44;
     out property <length> card-lift: 4px;
-    out property <length> shelf-heading-height: 34px;
+    out property <length> shelf-heading-height: 40px;
     out property <length> badge-size: 20px;
 
     // Página do jogo.

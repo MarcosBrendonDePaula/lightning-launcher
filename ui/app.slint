@@ -25,7 +25,7 @@ export component AppWindow inherits Window {
     // Loja: o Rust desenha o navegador por cima desta faixa da janela.
     in property <bool> store-open;
     out property <length> store-top: Theme.menu-bar-height + Theme.nav-bar-height;
-    out property <length> store-bottom: Theme.downloads-bar-height;
+    out property <length> store-bottom: Theme.downloads-bar-height(root.height);
 
     // Biblioteca.
     in property <[GameItem]> games;
@@ -122,12 +122,13 @@ export component AppWindow inherits Window {
     }
 
     title: "Fast Launcher";
-    preferred-width: 1180px;
-    preferred-height: 740px;
-    min-width: 820px;
-    min-height: 560px;
+    preferred-width: Theme.window-width;
+    preferred-height: Theme.window-height;
+    min-width: Theme.window-min-width;
+    min-height: Theme.window-min-height;
     background: Theme.base;
     default-font-size: Theme.font-md;
+    default-font-family: Theme.font-family;
 
     if !root.logged-in: LoginView {
         status: root.status;
@@ -163,6 +164,7 @@ export component AppWindow inherits Window {
             vertical-stretch: 1;
 
             Sidebar {
+                width: clamp(root.width / 5, Theme.sidebar-min-width, Theme.sidebar-width);
                 games: root.games;
                 selected-id: root.current.id;
                 downloading-id: root.job.id;
@@ -178,6 +180,7 @@ export component AppWindow inherits Window {
             }
 
             if root.current.id == "": LibraryHome {
+                play-game(id) => { root.play(id); }
                 horizontal-stretch: 1;
                 games: root.games;
                 recent: root.searching || root.installed-only ? [] : root.recent-games;
@@ -206,6 +209,7 @@ export component AppWindow inherits Window {
         }
 
         DownloadsBar {
+            height: root.store-bottom;
             status: root.status;
             summary: root.startup;
             downloading: root.job.active;

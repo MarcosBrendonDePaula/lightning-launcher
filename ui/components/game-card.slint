@@ -7,17 +7,23 @@ export component GameCard inherits Rectangle {
     in property <string> title;
     in property <image> cover;
     in property <bool> installed;
+    in property <bool> selected;
+    out property <bool> hovered: touch.has-hover;
+    property <bool> lit: root.selected || root.hovered;
     callback clicked();
     callback context-requested(x: length, y: length);
 
     property <bool> has-cover: root.cover.width > 0;
 
     Rectangle {
-        y: touch.has-hover ? -Theme.card-lift : 0;
+        y: root.lit ? -Theme.card-lift : 0;
         width: root.width;
         height: root.height;
-        border-radius: Theme.radius-md;
-        background: Theme.raised;
+        border-radius: Theme.radius-lg;
+        background: Theme.empty-cover;
+        drop-shadow-color: root.lit ? Theme.glow : Theme.shadow;
+        drop-shadow-blur: Theme.shadow-blur;
+        drop-shadow-offset-y: root.lit ? 0 : Theme.shadow-offset;
         clip: true;
         animate y { duration: Theme.normal; easing: ease-out; }
 
@@ -31,14 +37,14 @@ export component GameCard inherits Rectangle {
             wrap: word-wrap;
         }
 
-        Image {
+        if root.has-cover: Image {
             width: parent.width;
             height: parent.height;
             source: root.cover;
             image-fit: ImageFit.cover;
         }
 
-        if root.installed: Rectangle {
+        if root.installed && !root.selected: Rectangle {
             x: parent.width - self.width - Theme.space-sm;
             y: Theme.space-sm;
             width: Theme.badge-size;
@@ -54,8 +60,8 @@ export component GameCard inherits Rectangle {
 
         Rectangle {
             border-radius: parent.border-radius;
-            border-width: Theme.outline;
-            border-color: touch.has-hover ? Theme.accent : transparent;
+            border-width: root.lit ? Theme.outline : Theme.hairline;
+            border-color: root.lit ? Theme.focus-ring : Theme.cover-border;
             animate border-color { duration: Theme.fast; }
         }
     }

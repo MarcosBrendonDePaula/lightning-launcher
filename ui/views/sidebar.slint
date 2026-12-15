@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon, Icons } from "../icons.slint";
 import { GameItem } from "../models.slint";
-import { FilterChip } from "../components/buttons.slint";
+import { FilterChip, IconButton } from "../components/buttons.slint";
 import { GameRow } from "../components/game-row.slint";
 import { SearchBox } from "../components/search-box.slint";
 
@@ -11,8 +11,9 @@ component HomeRow inherits Rectangle {
     in property <bool> selected;
     callback clicked();
 
-    height: Theme.row-height + Theme.space-sm;
-    background: root.selected ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    height: Theme.control-height + Theme.space-sm;
+    border-radius: Theme.radius-md;
+    background: root.selected ? Theme.highlighted : touch.has-hover ? Theme.hover : transparent;
     animate background { duration: Theme.fast; }
 
     HorizontalLayout {
@@ -20,6 +21,7 @@ component HomeRow inherits Rectangle {
         spacing: Theme.space-md;
         Icon {
             commands: Icons.home;
+            filled: true;
             color: root.selected ? Theme.text : Theme.text-muted;
         }
         Text {
@@ -54,33 +56,60 @@ export component Sidebar inherits Rectangle {
     callback context-requested(game: GameItem, x: length, y: length);
 
     width: Theme.sidebar-width;
-    background: Theme.surface;
+    background: Theme.sidebar;
+    property <bool> show-filters: true;
 
     VerticalLayout {
+        padding-top: Theme.space-md;
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
         HomeRow {
             selected: root.selected-id == "";
             clicked => { root.go-home(); }
         }
 
         VerticalLayout {
-            padding: Theme.space-sm;
-            spacing: Theme.space-sm;
-            SearchBox {
-                edited(text) => { root.search(text); }
-            }
+            padding-top: Theme.space-md;
+            padding-bottom: Theme.space-md;
+            padding-left: Theme.space-xs;
+            padding-right: Theme.space-xs;
+            spacing: Theme.space-lg;
             HorizontalLayout {
-                spacing: Theme.space-xs;
+                spacing: Theme.space-sm;
+                SearchBox { edited(text) => { root.search(text); } }
+                IconButton {
+                    icon: Icons.sliders;
+                    clicked => { root.show-filters = !root.show-filters; }
+                }
+            }
+            if root.show-filters: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-sm;
                 FilterChip {
-                    text: "TODOS (" + root.total-count + ")";
+                    text: "Todos";
                     active: !root.installed-only;
                     clicked => { root.filter-changed(false); }
                 }
                 FilterChip {
-                    text: "INSTALADOS (" + root.installed-count + ")";
+                    text: "Instalados";
                     active: root.installed-only;
                     clicked => { root.filter-changed(true); }
                 }
             }
+        }
+
+        HorizontalLayout {
+            height: Theme.control-height;
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            Text {
+                horizontal-stretch: 1;
+                text: root.installed-only ? "INSTALADOS (" + root.installed-count + ")" : "TODOS (" + root.total-count + ")";
+                color: Theme.text-muted;
+                font-size: Theme.font-sm;
+                vertical-alignment: center;
+            }
+            Icon { commands: Icons.sort; size: Theme.icon-sm; color: Theme.text-muted; }
         }
 
         ListView {
@@ -88,7 +117,6 @@ export component Sidebar inherits Rectangle {
             for game in root.games: GameRow {
                 title: game.title;
                 icon: game.icon;
-                installed: game.installed;
                 selected: game.id == root.selected-id;
                 downloading: game.id == root.downloading-id;
                 clicked => { root.open-game(game.id); }

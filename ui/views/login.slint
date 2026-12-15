@@ -13,12 +13,12 @@ export component LoginView inherits Rectangle {
         code.text = "";
     }
 
-    background: Theme.base;
+    background: Theme.backdrop(self.width, self.height);
 
     Rectangle {
         width: Theme.login-card-width;
         height: form.preferred-height;
-        background: Theme.surface;
+        background: Theme.panel;
         border-radius: Theme.radius-lg;
         border-width: Theme.hairline;
         border-color: Theme.border;
@@ -58,7 +58,6 @@ export component LoginView inherits Rectangle {
             }
             BigButton {
                 text: "Entrar";
-                base: Theme.play;
                 enabled: code.text != "" && !root.busy;
                 clicked => { root.submit(); }
             }

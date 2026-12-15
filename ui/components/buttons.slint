@@ -95,6 +95,8 @@ export component IconButton {
     in property <string> icon;
     in property <bool> enabled: true;
     in property <length> icon-size: Theme.icon-size;
+    in property <length> button-width: Theme.control-height;
+    in property <bool> filled;
     callback clicked;
 
     horizontal-stretch: 0;
@@ -103,7 +105,7 @@ export component IconButton {
     VerticalLayout {
         alignment: center;
         Rectangle {
-            width: Theme.control-height;
+            width: root.button-width;
             height: Theme.control-height;
             border-radius: Theme.radius-sm;
             background: touch.pressed ? Theme.overlay : touch.has-hover ? Theme.hover : transparent;
@@ -112,6 +114,7 @@ export component IconButton {
             Icon {
                 commands: root.icon;
                 size: root.icon-size;
+                filled: root.filled;
                 color: !root.enabled ? Theme.text-dim : touch.has-hover ? Theme.text : Theme.text-muted;
             }
 
@@ -157,33 +160,26 @@ export component TabButton inherits Rectangle {
 }
 
 // Opção de filtro em formato de pílula.
-export component FilterChip {
+export component FilterChip inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     callback clicked;
 
-    vertical-stretch: 0;
+    width: label.preferred-width + 2 * Theme.space-lg;
+    height: Theme.chip-height;
+    border-radius: self.height / 2;
+    border-width: Theme.hairline;
+    border-color: root.active ? Theme.accent : Theme.border;
+    background: root.active ? Theme.accent-strong : touch.has-hover ? Theme.hover : Theme.input;
+    animate background { duration: Theme.fast; }
 
-    VerticalLayout {
-        alignment: center;
-        Rectangle {
-            height: Theme.control-height - Theme.space-xs;
-            border-radius: Theme.radius-sm;
-            background: root.active ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
-            animate background { duration: Theme.fast; }
-
-            Text {
-                text: root.text;
-                color: root.active ? Theme.text : Theme.text-muted;
-                font-size: Theme.font-xs;
-                font-weight: Theme.weight-medium;
-                letter-spacing: Theme.label-tracking;
-            }
-
-            touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.clicked(); }
-            }
-        }
+    label := Text {
+        text: root.text;
+        color: root.active ? Theme.text-on-accent : Theme.text-muted;
+        font-size: Theme.font-md;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }

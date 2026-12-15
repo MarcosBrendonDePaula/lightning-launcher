@@ -13,7 +13,7 @@ component HeroBanner inherits Rectangle {
     in property <string> title;
     in property <image> source;
 
-    background: Theme.raised;
+    background: Theme.empty-cover;
     clip: true;
 
     Image {
@@ -87,7 +87,7 @@ export component GamePage inherits Rectangle {
     property <bool> idle-missing: !root.game.installed && !root.game.installing;
     property <bool> showing-details;
 
-    background: Theme.base;
+    background: Theme.backdrop(self.width, self.height);
 
     VerticalLayout {
         HeroBanner {
