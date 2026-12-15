@@ -143,7 +143,7 @@ export component StorePage inherits Rectangle {
                     }
                 }
             }
-            IconButton { icon: Icons.refresh; clicked => { root.refresh(); } }
+            IconButton { label: "Atualizar"; icon: Icons.refresh; clicked => { root.refresh(); } }
         }
 
         // Aviso de erro vindo do Rust, com a saída ao lado.

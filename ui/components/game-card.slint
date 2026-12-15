@@ -5,6 +5,9 @@ import { ContextTouchArea } from "context-touch-area.slint";
 // Capa vertical da grade do Início.
 export component GameCard inherits Rectangle {
     in property <string> title;
+    accessible-role: button;
+    accessible-label: root.title + (root.installed ? ", instalado" : "");
+    accessible-action-default => { root.clicked(); }
     in property <image> cover;
     in property <bool> installed;
     in property <bool> selected;

@@ -81,7 +81,7 @@ export component Sidebar inherits Rectangle {
             HorizontalLayout {
                 spacing: Theme.space-sm;
                 SearchBox { edited(text) => { root.search(text); } }
-                IconButton {
+                IconButton { label: "Filtros";
                     icon: Icons.sliders;
                     clicked => { root.show-filters = !root.show-filters; }
                 }

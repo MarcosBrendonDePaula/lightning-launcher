@@ -126,8 +126,8 @@ component RequestRow inherits Rectangle {
             font-size: Theme.font-sm;
             vertical-alignment: center;
         }
-        if !root.sent: IconButton { icon: Icons.check; clicked => { root.answer(true); } }
-        IconButton { icon: Icons.close; clicked => { root.answer(false); } }
+        if !root.sent: IconButton { label: "Confirmar"; icon: Icons.check; clicked => { root.answer(true); } }
+        IconButton { label: "Fechar"; icon: Icons.close; clicked => { root.answer(false); } }
     }
 }
 
@@ -153,7 +153,7 @@ component ChatView inherits VerticalLayout {
             padding-left: Theme.space-xs;
             padding-right: Theme.space-md;
             spacing: Theme.space-sm;
-            IconButton { icon: Icons.chevron-left; clicked => { root.back(); } }
+            IconButton { label: "Voltar"; icon: Icons.chevron-left; clicked => { root.back(); } }
             VerticalLayout {
                 alignment: center;
                 Avatar { status: root.friend.status; }
@@ -238,7 +238,7 @@ component ChatView inherits VerticalLayout {
                 self.text = "";
             }
         }
-        IconButton {
+        IconButton { label: "Enviar";
             icon: Icons.send;
             enabled: root.connected && input.text != "";
             clicked => {
@@ -307,8 +307,8 @@ export component FriendsPanel inherits Rectangle {
                 letter-spacing: Theme.label-tracking;
                 vertical-alignment: center;
             }
-            IconButton { icon: Icons.refresh; clicked => { root.refresh(); } }
-            IconButton { icon: Icons.close; clicked => { root.close(); } }
+            IconButton { label: "Atualizar"; icon: Icons.refresh; clicked => { root.refresh(); } }
+            IconButton { label: "Fechar"; icon: Icons.close; clicked => { root.close(); } }
         }
 
         HorizontalLayout {
@@ -323,7 +323,7 @@ export component FriendsPanel inherits Rectangle {
                     self.text = "";
                 }
             }
-            IconButton {
+            IconButton { label: "Confirmar";
                 icon: Icons.check;
                 enabled: add.text != "";
                 clicked => {

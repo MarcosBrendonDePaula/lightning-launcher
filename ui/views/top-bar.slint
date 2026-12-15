@@ -184,6 +184,10 @@ export component DragArea inherits TouchArea {
 // Botão de minimizar, maximizar ou fechar.
 export component WindowButton inherits Rectangle {
     in property <string> icon;
+    in property <string> label;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     in property <bool> danger;
     callback clicked();
     width: Theme.window-button-width;
@@ -345,12 +349,13 @@ export component TopBar inherits Rectangle {
                     display-name: root.display-name;
                     activated(id) => { root.action(id); }
                 }
-                WindowButton { icon: Icons.win-minimize; clicked => { root.action("win-min"); } }
+                WindowButton { label: "Minimizar"; icon: Icons.win-minimize; clicked => { root.action("win-min"); } }
                 WindowButton {
+                    label: root.maximized ? "Restaurar" : "Maximizar";
                     icon: root.maximized ? Icons.win-restore : Icons.win-maximize;
                     clicked => { root.action("win-max"); }
                 }
-                WindowButton { icon: Icons.close; danger: true; clicked => { root.action("win-close"); } }
+                WindowButton { label: "Fechar"; icon: Icons.close; danger: true; clicked => { root.action("win-close"); } }
             }
         }
 
@@ -359,7 +364,7 @@ export component TopBar inherits Rectangle {
             padding-left: Theme.space-xxl;
             padding-right: Theme.space-lg;
             spacing: Theme.space-lg;
-            if root.game-open || root.store-active: IconButton {
+            if root.game-open || root.store-active: IconButton { label: "Voltar";
                 icon: Icons.chevron-left;
                 clicked => { root.action(root.store-active ? "store-back" : "home"); }
             }

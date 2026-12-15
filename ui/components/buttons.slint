@@ -7,6 +7,11 @@ import { Icon } from "../icons.slint";
 export component BigButton {
     in property <string> text;
     in property <string> icon;
+    // Leitores de tela: é um botão com o próprio texto.
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     in property <color> base: Theme.accent-strong;
     in property <bool> enabled: true;
     callback clicked;
@@ -55,6 +60,9 @@ export component BigButton {
 // Botão secundário com contorno.
 export component GhostButton {
     in property <string> text;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
     in property <color> foreground: Theme.text;
     callback clicked;
 
@@ -93,6 +101,11 @@ export component GhostButton {
 // Botão quadrado só com ícone.
 export component IconButton {
     in property <string> icon;
+    // Nome para leitores de tela (o ícone sozinho não diz nada).
+    in property <string> label;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     in property <bool> enabled: true;
     in property <length> icon-size: Theme.icon-size;
     in property <length> button-width: Theme.control-height;
@@ -130,6 +143,9 @@ export component IconButton {
 // Aba de navegação: texto com sublinhado quando ativa.
 export component TabButton inherits Rectangle {
     in property <string> text;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
     in property <bool> active;
     in property <length> font-size: Theme.font-lg;
     callback clicked;
@@ -162,6 +178,11 @@ export component TabButton inherits Rectangle {
 // Opção de filtro em formato de pílula.
 export component FilterChip inherits Rectangle {
     in property <string> text;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.active;
+    accessible-checkable: true;
+    accessible-action-default => { root.clicked(); }
     in property <bool> active;
     callback clicked;
 

@@ -153,7 +153,7 @@ export component GamePage inherits Rectangle {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if root.idle-installed: IconButton {
+                if root.idle-installed: IconButton { label: "Configurações";
                     icon: Icons.gear;
                     clicked => { manage-menu.show(); }
                 }

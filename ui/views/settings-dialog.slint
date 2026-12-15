@@ -195,7 +195,7 @@ component StoragePage inherits VerticalLayout {
                 }
             }
         }
-        IconButton { icon: Icons.plus; clicked => { root.add-folder(); } }
+        IconButton { label: "Adicionar"; icon: Icons.plus; clicked => { root.add-folder(); } }
     }
 
     // Jogos que já estão no disco (instalados pelo launcher oficial).
@@ -222,7 +222,7 @@ component StoragePage inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: center;
-            more := IconButton { icon: Icons.more; clicked => { folder-actions.show(); } }
+            more := IconButton { label: "Mais opções"; icon: Icons.more; clicked => { folder-actions.show(); } }
         }
     }
     folder-actions := PopupMenu {
@@ -417,7 +417,7 @@ export component SettingsDialog inherits Rectangle {
                     padding-top: Theme.space-md;
                     HorizontalLayout {
                         alignment: end;
-                        IconButton { icon: Icons.close; clicked => { root.dismissed(); } }
+                        IconButton { label: "Fechar"; icon: Icons.close; clicked => { root.dismissed(); } }
                     }
                     if root.page == "storage": StoragePage {
                         vertical-stretch: 1;

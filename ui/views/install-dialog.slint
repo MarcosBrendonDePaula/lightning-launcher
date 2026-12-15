@@ -122,7 +122,7 @@ export component InstallDialog inherits Rectangle {
                     font-weight: Theme.weight-bold;
                     horizontal-stretch: 1;
                 }
-                IconButton { icon: Icons.close; clicked => { root.dismissed(); } }
+                IconButton { label: "Fechar"; icon: Icons.close; clicked => { root.dismissed(); } }
             }
 
             // O jogo e quanto ele ocupa.
@@ -169,7 +169,7 @@ export component InstallDialog inherits Rectangle {
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
-                IconButton { icon: Icons.gear; clicked => { root.manage(); } }
+                IconButton { label: "Configurações"; icon: Icons.gear; clicked => { root.manage(); } }
             }
 
             VerticalLayout {

@@ -316,12 +316,13 @@ export component AppWindow inherits Window {
                 Icon { commands: Icons.bolt; filled: true; color: Theme.accent; }
                 Text { text: "Lightning"; color: Theme.text-muted; font-size: Theme.font-md; vertical-alignment: center; }
                 DragArea { action(id) => { root.window-action(id); } }
-                WindowButton { icon: Icons.win-minimize; clicked => { root.window-action("win-min"); } }
+                WindowButton { label: "Minimizar"; icon: Icons.win-minimize; clicked => { root.window-action("win-min"); } }
                 WindowButton {
+                    label: root.window-maximized ? "Restaurar" : "Maximizar";
                     icon: root.window-maximized ? Icons.win-restore : Icons.win-maximize;
                     clicked => { root.window-action("win-max"); }
                 }
-                WindowButton { icon: Icons.close; danger: true; clicked => { root.window-action("win-close"); } }
+                WindowButton { label: "Fechar"; icon: Icons.close; danger: true; clicked => { root.window-action("win-close"); } }
             }
         }
             LoginView {
