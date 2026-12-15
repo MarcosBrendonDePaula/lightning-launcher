@@ -6,13 +6,15 @@ Launcher leve e **não oficial** para a sua biblioteca de jogos da Epic Games, f
 
 ## O que faz
 
-- **Biblioteca**: seus jogos com capas, busca, filtro de instalados e prateleira de jogados recentemente.
-- **Instalar, atualizar e jogar** sem o launcher oficial: download paralelo direto da CDN da Epic, fila de downloads, atualizações que baixam só os arquivos que mudaram e abertura do jogo já logado na conta.
-- **Pastas de biblioteca** no estilo da Steam: várias pastas, espaço livre por disco e pasta padrão.
-- **Loja nativa**: grátis da semana, promoções, lançamentos, busca e página do jogo. Só o checkout abre a página oficial.
-- **Resgate automático** dos jogos grátis (opcional): o checkout abre sozinho com o jogo no carrinho; você só confirma.
-- **Amigos e chat**: lista de amigos com presença em tempo real, conversas, pedidos de amizade e busca por nome.
-- **Notificações** do Windows e central de avisos no app: mensagens, pedidos, jogos grátis, instalações e atualizações.
+- **Biblioteca**: capas, busca, favoritos, jogos ocultos, coleções próprias, ordenação (A-Z, jogados recentemente, tamanho) e DLCs dentro da página do jogo principal.
+- **Instalar, atualizar e jogar** sem o launcher oficial: download paralelo direto da CDN da Epic, fila de downloads com pausar/retomar e limite de velocidade, atualizações que baixam só os arquivos que mudaram, verificação e reparo pelo SHA-1, pré-requisitos (DirectX/VC++), argumentos de inicialização e modo offline. Lê manifestos binários e no formato JSON antigo.
+- **Pastas de biblioteca** no estilo da Steam (várias pastas, espaço por disco, mover jogos entre discos) e **importação** de jogos já instalados pelo launcher oficial.
+- **Saves na nuvem**: mostra o save mais novo guardado na Epic e restaura, com cópia de segurança dos saves locais.
+- **Conquistas** da Epic com o progresso da conta.
+- **Loja nativa**: grátis da semana, promoções, lançamentos, busca com ordenação e filtro, lista de desejos com aviso de promoção. Só o checkout abre a página oficial. Resgate automático dos grátis (opcional) e resgate de códigos.
+- **Amigos e chat**: presença em tempo real, conversas diretas e em grupo, pedidos de amizade, busca por nome e contas vinculadas.
+- **Notificações** do Windows e central de avisos; ícone na bandeja, iniciar com o Windows e atualização automática do próprio Lightning.
+- **Acessibilidade**: botões e controles com nomes para leitores de tela.
 
 ## Como compilar
 
