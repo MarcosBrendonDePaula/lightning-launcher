@@ -40,3 +40,7 @@ O formato do manifesto e o fluxo de login seguem o trabalho do projeto [Legendar
 ## Licença
 
 [MIT](LICENSE).
+
+## Download
+
+O executável pronto para Windows fica na página de [Releases](https://github.com/MarcosBrendonDePaula/lightning-launcher/releases). Cada versão nova (tag `v*`) é compilada automaticamente pelo GitHub Actions.
