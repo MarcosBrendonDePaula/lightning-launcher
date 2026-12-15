@@ -215,7 +215,7 @@ impl Store {
             let body = reply["body"].as_str().unwrap_or_default().to_string();
             let result = match reply["status"].as_u64() {
                 Some(200) => Ok(body),
-                Some(status) => Err(format!("a loja respondeu {status}")),
+                Some(status) => Err(format!("a loja respondeu {status}: {}", body.chars().take(400).collect::<String>())),
                 None => Err("resposta inválida da loja".into()),
             };
             let _ = tx.send(Msg::StoreGraphql(id, result));
