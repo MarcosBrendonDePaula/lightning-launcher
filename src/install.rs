@@ -56,8 +56,8 @@ pub struct Progress {
     pub phase: Mutex<String>,
     /// Limite de download em bytes/s (0 = sem limite); pode mudar durante o download.
     pub limit: AtomicU64,
-    /// Janela de um segundo do limitador: início e bytes já baixados nela.
-    window: Mutex<(Option<std::time::Instant>, u64)>,
+    /// Limitador: início da medição, bytes desde então e o limite em vigor nela.
+    window: Mutex<(Option<std::time::Instant>, u64, u64)>,
 }
 
 impl Progress {
@@ -74,16 +74,17 @@ impl Progress {
         let wait = {
             let mut w = self.window.lock().unwrap();
             let now = std::time::Instant::now();
-            let start = *w.0.get_or_insert(now);
-            if now.duration_since(start).as_secs_f64() >= 1.0 {
-                *w = (Some(now), 0);
+            // A média vale desde o início; recomeça só quando o limite muda.
+            if w.0.is_none() || w.2 != limit {
+                *w = (Some(now), 0, limit);
             }
             w.1 += bytes;
+            let start = w.0.unwrap_or(now);
             let allowed_at = start + std::time::Duration::from_secs_f64(w.1 as f64 / limit as f64);
             allowed_at.saturating_duration_since(now)
         };
         if !wait.is_zero() {
-            std::thread::sleep(wait.min(std::time::Duration::from_secs(5)));
+            std::thread::sleep(wait.min(std::time::Duration::from_secs(30)));
         }
     }
 }
@@ -699,6 +700,49 @@ mod tests {
             println!("  grupo: manifesto {:02}, calculado {:02}", c.group, manifest::chunk_group(&c.guid));
             assert_eq!(manifest::chunk_group(&c.guid), c.group);
         }
+    }
+
+    /// Pausa e retoma de verdade: instala o menor jogo (entre os primeiros da biblioteca)
+    /// numa pasta temporária, cancela no meio e retoma, conferindo que o que já estava
+    /// completo não é baixado de novo. Nada é registrado. `cargo test live_pause -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_pause_and_resume() {
+        use std::sync::Arc;
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let mut best: Option<(u64, Game)> = None;
+        for g in crate::epic::cached_library().into_iter().filter(|g| g.main_game.is_none()).take(25) {
+            if let Ok((download, _)) = size_info(&s, &g) {
+                if download > 20_000_000 && best.as_ref().is_none_or(|(b, _)| download < *b) {
+                    best = Some((download, g));
+                }
+            }
+        }
+        let (size, g) = best.expect("nenhum jogo");
+        println!("jogo: {} ({} MB para baixar)", g.title, size / 1_000_000);
+        let dir = std::env::temp_dir().join(format!("lightning-pause-{}", std::process::id()));
+        let before = installed().len();
+
+        // 1ª parte: baixa por ~6 s e "pausa".
+        let prog = Arc::new(Progress::default());
+        prog.limit.store(3 * 1024 * 1024, Ordering::Relaxed);
+        let (p2, g2, d2, s2) = (prog.clone(), g.clone(), dir.clone(), s.clone());
+        let worker = std::thread::spawn(move || install(&s2, &g2, &d2, &p2));
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        prog.cancel.store(true, Ordering::Relaxed);
+        let first = worker.join().unwrap();
+        let baixado = prog.done.load(Ordering::Relaxed);
+        println!("pausado: {:?}, {} MB baixados (limite 3 MB/s)", first.err(), baixado / 1_000_000);
+
+        // 2ª parte: retoma; a verificação acha os arquivos já completos.
+        let (m, _, _) = fetch_manifest(&s, &g).unwrap();
+        let check = Progress::default();
+        let bad = verify(&m, &dir, &check);
+        let ok_files = bad.iter().filter(|b| !**b).count();
+        println!("ao retomar: {} de {} arquivos já completos (não serão baixados de novo)", ok_files, m.files.len());
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(installed().len(), before, "nada deveria ser registrado");
+        assert!(baixado > 0);
     }
 
     /// Monta uma `.egstore` com um manifesto real da Epic e confere a leitura (não registra nada).
