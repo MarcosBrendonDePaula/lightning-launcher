@@ -53,6 +53,17 @@ pub fn run() -> Result<(), slint::PlatformError> {
     state.borrow_mut().reset_install_target();
     state.borrow().rebuild_libraries();
     state.borrow_mut().start();
+    // Desenvolvimento: abre direto numa tela ("settings", "downloads", "store", "friends").
+    if let Ok(page) = std::env::var("FL_PAGE") {
+        let mut st = state.borrow_mut();
+        match page.as_str() {
+            "settings" => st.open_libraries(),
+            "downloads" => st.open_downloads(),
+            "store" => st.open_store(),
+            "friends" => st.toggle_friends(),
+            _ => {}
+        }
+    }
     sync::sync(&ui, &mut state.borrow_mut());
 
     state.borrow_mut().tray = tray::Tray::create();

@@ -416,6 +416,8 @@ export component SettingsDialog inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
                 VerticalLayout {
+                    // Páginas curtas ficam no topo (sem isso, sobra espaço em cima e o conteúdo desce).
+                    alignment: start;
                     padding: Theme.space-xl;
                     padding-top: Theme.space-md;
                     HorizontalLayout {
