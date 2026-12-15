@@ -163,6 +163,18 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
         Msg::Status(text) => st.status = text,
         Msg::Linked(Ok(list)) => st.linked = list,
+        Msg::Groups(Ok(groups)) => {
+            st.social.groups = groups;
+            st.social.rebuild();
+        }
+        Msg::Groups(Err(e)) => st.social.status = e,
+        Msg::GroupCreated(result) => {
+            match result {
+                Ok(text) => st.social.status = text,
+                Err(e) => st.social.status = e,
+            }
+            st.refresh_groups();
+        }
         Msg::Linked(Err(e)) => st.libraries.status = e,
         Msg::SelfUpdate(Ok(Some((tag, url)))) => {
             st.status = format!("Baixando o Lightning {tag}…");

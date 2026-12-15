@@ -17,6 +17,7 @@ pub struct SocialModels {
     pub requests: Rc<VecModel<FriendItem>>,
     pub sent: Rc<VecModel<FriendItem>>,
     pub chat: Rc<VecModel<ChatLine>>,
+    pub groups: Rc<VecModel<FriendItem>>,
 }
 
 #[derive(Default)]
@@ -35,6 +36,10 @@ pub struct Social {
     pub connected_at: Option<std::time::Instant>,
     /// A primeira lista já chegou (pedidos dela não viram aviso).
     pub list_loaded: bool,
+    /// Conversas em grupo; no chat, o id delas é `g:<id>`.
+    pub groups: Vec<social::Group>,
+    /// Amigos marcados para um grupo novo.
+    pub group_picks: std::collections::HashSet<String>,
 }
 
 impl Social {
@@ -56,6 +61,7 @@ impl Social {
             status: status.into(),
             activity: if p.activity.is_empty() || p.show == Show::Offline { label.into() } else { p.activity.into() },
             unread: self.unread.get(&friend.id).copied().unwrap_or(0),
+            picked: self.group_picks.contains(&friend.id),
         }
     }
 
@@ -67,8 +73,28 @@ impl Social {
         self.unread.values().sum()
     }
 
+    fn group_item(&self, g: &social::Group) -> FriendItem {
+        let key = format!("g:{}", g.id);
+        FriendItem {
+            id: key.clone().into(),
+            name: g.title.clone().into(),
+            status: "group".into(),
+            activity: format!("Grupo · {} pessoas", g.members.len()).into(),
+            unread: self.unread.get(&key).copied().unwrap_or(0),
+            picked: false,
+        }
+    }
+
+    /// Nome de quem escreveu (amigo, você ou o id, se não for amigo).
+    pub fn name_of(&self, id: &str) -> String {
+        self.list.friends.iter().find(|f| f.id == id).map_or_else(|| id.chars().take(8).collect(), |f| f.name.clone())
+    }
+
     pub fn open_friend(&self) -> Option<FriendItem> {
         let id = self.open_chat.as_deref()?;
+        if let Some(g) = id.strip_prefix("g:").and_then(|gid| self.groups.iter().find(|g| g.id == gid)) {
+            return Some(self.group_item(g));
+        }
         let friend = self.list.friends.iter().find(|f| f.id == id).cloned().unwrap_or(social::Friend { id: id.into(), name: id.into() });
         Some(self.item(&friend))
     }
@@ -80,6 +106,7 @@ impl Social {
         set_if_changed(&self.models.friends, friends.into_iter().map(|f| self.item(f)).collect());
         set_if_changed(&self.models.requests, self.list.incoming.iter().map(|f| self.item(f)).collect());
         set_if_changed(&self.models.sent, self.list.outgoing.iter().map(|f| self.item(f)).collect());
+        set_if_changed(&self.models.groups, self.groups.iter().map(|g| self.group_item(g)).collect());
         let lines = self.open_chat.as_ref().and_then(|id| self.chats.get(id)).cloned().unwrap_or_default();
         set_if_changed(&self.models.chat, lines);
     }
@@ -120,6 +147,7 @@ impl State {
         let Some(session) = self.session.clone() else { return };
         self.social.status = "Conectando ao chat…".into();
         self.refresh_friends();
+        self.refresh_groups();
         let tx = self.tx.clone();
         self.social.xmpp = Some(social::start(session, move |event| {
             let _ = tx.send(Msg::Social(event));
@@ -168,9 +196,44 @@ impl State {
         // Traz a conversa salva no servidor, inclusive o que foi dito em outros aparelhos.
         let Some(session) = self.session.clone() else { return };
         let (id, tx) = (id.to_string(), self.tx.clone());
+        let names: HashMap<String, String> = self.social.list.friends.iter().map(|f| (f.id.clone(), f.name.clone())).collect();
         std::thread::spawn(move || {
-            let history = social::fetch_history(&session, &id);
+            let history = match id.strip_prefix("g:") {
+                // Em grupo, cada mensagem dos outros mostra quem escreveu.
+                Some(gid) => social::fetch_group_history(&session, gid).map(|list| {
+                    list.into_iter()
+                        .map(|(mine, who, text)| {
+                            let name = names.get(&who).cloned().unwrap_or_else(|| who.chars().take(8).collect());
+                            (mine, if mine { text } else { format!("{name}: {text}") })
+                        })
+                        .collect()
+                }),
+                None => social::fetch_history(&session, &id),
+            };
             let _ = tx.send(Msg::ChatHistory(id, history));
+        });
+    }
+
+    pub fn refresh_groups(&mut self) {
+        let Some(session) = self.session.clone() else { return };
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Groups(social::fetch_groups(&session)));
+        });
+    }
+
+    /// Cria um grupo com os amigos marcados; eles recebem o convite.
+    pub fn create_group(&mut self, title: &str, members: Vec<String>) {
+        let Some(session) = self.session.clone() else { return };
+        if members.is_empty() {
+            self.social.status = "Escolha pelo menos um amigo para o grupo.".into();
+            return;
+        }
+        let title = if title.trim().is_empty() { "Grupo".to_string() } else { title.trim().to_string() };
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = social::create_group(&session, &title, &members).map(|()| format!("Grupo \"{title}\" criado."));
+            let _ = tx.send(Msg::GroupCreated(result));
         });
     }
 
@@ -278,18 +341,28 @@ impl State {
             Event::FriendsChanged => {
                 self.refresh_friends();
             }
-            Event::Message { from, body } => {
+            Event::Message { from, sender, body } => {
+                let group = from.strip_prefix("g:").map(str::to_string);
+                // Em grupo, a linha mostra quem escreveu.
+                let line = if group.is_some() { format!("{}: {body}", self.social.name_of(&sender)) } else { body.clone() };
                 let viewing = self.social.panel_open && self.social.open_chat.as_deref() == Some(from.as_str());
                 if !(viewing && self.window_focused) {
-                    let name = self.social.list.friends.iter().find(|f| f.id == from).map_or(from.clone(), |f| f.name.clone());
-                    self.notify("message", name, body.clone(), super::notices::Target::Chat(from.clone()));
+                    let title = match &group {
+                        Some(gid) => self.social.groups.iter().find(|g| g.id == *gid).map_or("Grupo".into(), |g| g.title.clone()),
+                        None => self.social.name_of(&from),
+                    };
+                    self.notify("message", title, line.clone(), super::notices::Target::Chat(from.clone()));
                 }
-                self.social.push_line(&from, ChatLine { mine: false, text: body.into() });
+                // Grupo novo (convite aceito ou criado em outro aparelho): recarrega a lista.
+                if group.as_ref().is_some_and(|gid| !self.social.groups.iter().any(|g| g.id == *gid)) {
+                    self.refresh_groups();
+                }
+                self.social.push_line(&from, ChatLine { mine: false, text: line.into() });
                 if self.social.open_chat.as_deref() != Some(from.as_str()) || !self.social.panel_open {
                     *self.social.unread.entry(from.clone()).or_default() += 1;
                 }
                 // Mensagem de quem não está na lista (ex.: pedido aceito agora): recarrega.
-                if !self.social.list.friends.iter().any(|f| f.id == from) {
+                if group.is_none() && !self.social.list.friends.iter().any(|f| f.id == from) {
                     self.refresh_friends();
                 }
             }

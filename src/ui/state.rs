@@ -56,6 +56,8 @@ pub enum Msg {
     /// Texto para a barra de status, sem mexer no indicador de ocupado.
     Status(String),
     Linked(Result<Vec<(String, String)>, String>),
+    Groups(Result<Vec<crate::social::Group>, String>),
+    GroupCreated(Result<String, String>),
     /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
     SelfUpdate(Result<Option<(String, String)>, String>),
     SelfUpdateInstalled(Result<String, String>),

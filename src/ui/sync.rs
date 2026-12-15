@@ -30,6 +30,7 @@ pub fn attach_social(ui: &AppWindow, models: &super::social::SocialModels) {
     ui.set_friend_requests(ModelRc::from(models.requests.clone()));
     ui.set_friend_requests_sent(ModelRc::from(models.sent.clone()));
     ui.set_chat_lines(ModelRc::from(models.chat.clone()));
+    ui.set_friend_groups(ModelRc::from(models.groups.clone()));
 }
 
 pub fn sync(ui: &AppWindow, st: &mut State) {

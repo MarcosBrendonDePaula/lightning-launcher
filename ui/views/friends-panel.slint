@@ -45,8 +45,9 @@ component FriendRow inherits Rectangle {
 
     height: Theme.friend-row-height;
     border-radius: Theme.radius-md;
-    background: touch.has-hover ? Theme.hover : transparent;
-    opacity: root.friend.status == "offline" ? 0.6 : 1.0;
+    // Marcado para um grupo novo fica destacado (e sem o esmaecido de offline).
+    background: root.friend.picked ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    opacity: root.friend.status == "offline" && !root.friend.picked ? 0.6 : 1.0;
 
     HorizontalLayout {
         padding-left: Theme.space-md;
@@ -253,6 +254,7 @@ export component FriendsPanel inherits Rectangle {
     in property <[FriendItem]> friends;
     in property <[FriendItem]> requests;
     in property <[FriendItem]> sent;
+    in property <[FriendItem]> groups;
     in property <int> online-count;
     in property <bool> connected;
     in property <string> status;
@@ -266,6 +268,11 @@ export component FriendsPanel inherits Rectangle {
     callback send-chat(text: string);
     callback answer-request(id: string, accept: bool);
     callback add-friend(name: string);
+    callback toggle-group-pick(id: string);
+    callback create-group(title: string);
+
+    // Montando um grupo novo: clicar num amigo marca em vez de abrir a conversa.
+    property <bool> picking;
 
     background: Theme.sidebar;
 
@@ -370,9 +377,56 @@ export component FriendsPanel inherits Rectangle {
                     vertical-alignment: center;
                     text: "ONLINE (" + root.online-count + ") · TOTAL " + root.friends.length;
                 }
+                // Grupos.
+                HorizontalLayout {
+                    SectionHeader {
+                        height: Theme.shelf-heading-height;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        text: "GRUPOS (" + root.groups.length + ")";
+                    }
+                    Text {
+                        text: root.picking ? "Cancelar" : "Novo grupo";
+                        color: new-group.has-hover ? Theme.text : Theme.focus-ring;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        new-group := TouchArea { mouse-cursor: pointer; clicked => { root.picking = !root.picking; } }
+                    }
+                }
+                if root.picking: VerticalLayout {
+                    spacing: Theme.space-sm;
+                    padding-bottom: Theme.space-sm;
+                    Text { text: "Dê um nome e toque nos amigos que vão entrar."; color: Theme.text-dim; font-size: Theme.font-sm; wrap: word-wrap; }
+                    group-title := TextField { placeholder: "Nome do grupo"; }
+                    Rectangle {
+                        height: Theme.control-height;
+                        border-radius: Theme.radius-sm;
+                        background: create.has-hover ? Theme.accent : Theme.accent-strong;
+                        Text { text: "Criar grupo"; color: Theme.text-on-accent; font-size: Theme.font-sm; font-weight: Theme.weight-medium; }
+                        create := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.create-group(group-title.text);
+                                group-title.text = "";
+                                root.picking = false;
+                            }
+                        }
+                    }
+                }
+                for g in root.groups: FriendRow {
+                    friend: g;
+                    clicked => { root.open-chat(g.id); }
+                }
+
                 for friend in root.friends: FriendRow {
                     friend: friend;
-                    clicked => { root.open-chat(friend.id); }
+                    clicked => {
+                        if root.picking {
+                            root.toggle-group-pick(friend.id);
+                        } else {
+                            root.open-chat(friend.id);
+                        }
+                    }
                 }
                 if root.friends.length == 0: Text {
                     text: "Nenhum amigo para mostrar.";

@@ -192,7 +192,8 @@ pub enum Event {
     /// O token não foi aceito; o cliente para até haver uma sessão nova.
     AuthFailed,
     Presence { from: String, presence: Presence },
-    Message { from: String, body: String },
+    /// `from` é a conversa: o id do amigo (direta) ou `g:<id>` (grupo); `sender` é quem escreveu.
+    Message { from: String, sender: String, body: String },
     /// Um amigo foi adicionado, removido ou pediu amizade: a lista precisa ser recarregada.
     FriendsChanged,
     /// Uma mensagem enviada por nós não foi aceita pelo servidor.
@@ -419,7 +420,12 @@ fn parse_event(kind: &str, json: &serde_json::Value, me: &str) -> Option<Event> 
             return None;
         }
         let body = decode_body(message_body(m)?)?;
-        return Some(Event::Message { from, body });
+        let conv = &json["payload"]["conversation"];
+        let chat = match (conv["type"].as_str(), conv["conversationId"].as_str()) {
+            (Some("group"), Some(id)) => format!("g:{id}"),
+            _ => from.clone(),
+        };
+        return Some(Event::Message { from: chat, sender: from, body });
     }
     None
 }
@@ -492,20 +498,34 @@ impl Chat {
 
     fn send(&mut self, to: &str, text: &str) -> Result<(), String> {
         let (key, jwt) = self.key()?;
-        let me = &self.session.account_id;
+        let me = self.session.account_id.clone();
         let mid = uuid();
-        let signed = serde_json::json!({
+        let group = to.strip_prefix("g:");
+        let mut signed = serde_json::json!({
             "mid": mid, "sid": me, "msg": text, "tst": now_millis(),
             "seq": 1, "rec": false, "mts": [], "cty": "Persistent",
         });
+        // Em grupo, a assinatura também cobre a conversa (`rid`), como na página oficial.
+        if let Some(id) = group {
+            signed["rid"] = id.into();
+        }
         let payload = B64.encode(signed.to_string());
         let signature = key.sign(format!("{payload}\0").as_bytes());
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "message": { "body": payload },
             "metadata": { "Sig": B64.encode(signature.to_bytes()), "Pub": jwt, "TmV": "2" },
         });
+        let url = match group {
+            Some(id) => {
+                let members = group_members(&self.session, id).unwrap_or_default();
+                body["allowedRecipients"] = members.into_iter().filter(|m| *m != me).collect::<Vec<_>>().into();
+                body["prohibitedRecipients"] = serde_json::json!([]);
+                format!("{CHAT}/conversations/{id}/messages?fromAccountId={me}&sourceMsgId={mid}")
+            }
+            None => format!("{CHAT}/dm/{me}/{to}?sourceMsgId={mid}"),
+        };
         client()
-            .post(format!("{CHAT}/dm/{me}/{to}?sourceMsgId={mid}"))
+            .post(url)
             .bearer_auth(&self.session.access_token)
             .header("X-Epic-Agent", "epic-social")
             .json(&body)
@@ -559,6 +579,92 @@ fn register_key(s: &Session, key: &SigningKey) -> Result<String, String> {
         .and_then(|r| r.json())
         .map_err(|e| format!("não consegui registrar a chave do chat: {e}"))?;
     resp["jwt"].as_str().map(str::to_string).ok_or_else(|| "o serviço de chaves não devolveu o certificado".into())
+}
+
+/// Conversa em grupo do chat da Epic.
+#[derive(Clone, Debug)]
+pub struct Group {
+    pub id: String,
+    pub title: String,
+    pub members: Vec<String>,
+}
+
+fn chat_get(s: &Session, url: String) -> Result<serde_json::Value, String> {
+    client()
+        .get(url)
+        .bearer_auth(&s.access_token)
+        .header("X-Epic-Agent", "epic-social")
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.json())
+        .map_err(|e| e.to_string())
+}
+
+/// Grupos de que a conta participa.
+pub fn fetch_groups(s: &Session) -> Result<Vec<Group>, String> {
+    let v = chat_get(s, format!("{CHAT}/users/{}/conversations?sortBy=lastActivity", s.account_id))
+        .map_err(|e| format!("não consegui carregar os grupos: {e}"))?;
+    Ok(v["conversations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["type"] == "group")
+        .filter_map(|c| {
+            Some(Group {
+                id: c["conversationId"].as_str()?.to_string(),
+                title: c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Grupo").to_string(),
+                members: c["members"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_string)).collect(),
+            })
+        })
+        .collect())
+}
+
+fn group_members(s: &Session, id: &str) -> Result<Vec<String>, String> {
+    let v = chat_get(s, format!("{CHAT}/conversations/{id}/members?accountId={}", s.account_id))?;
+    let list = v["members"].as_array().or_else(|| v.as_array()).cloned().unwrap_or_default();
+    Ok(list
+        .iter()
+        .filter_map(|m| m.as_str().map(str::to_string).or_else(|| m["accountId"].as_str().map(str::to_string)))
+        .collect())
+}
+
+/// Cria um grupo com os amigos escolhidos (eles recebem o convite).
+pub fn create_group(s: &Session, title: &str, members: &[String]) -> Result<(), String> {
+    let body = serde_json::json!({ "title": title, "members": members, "type": "group" });
+    client()
+        .post(format!("{CHAT}/conversations?invite=true"))
+        .bearer_auth(&s.access_token)
+        .header("X-Epic-Agent", "epic-social")
+        .json(&body)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map(|_| ())
+        .map_err(|e| format!("não consegui criar o grupo: {e}"))
+}
+
+/// Mensagens de uma conversa, da mais antiga para a mais recente: (minha?, quem, texto).
+fn conversation_messages(s: &Session, id: &str) -> Result<Vec<(bool, String, String)>, String> {
+    let me = &s.account_id;
+    let page = chat_get(s, format!("{CHAT}/conversations/{id}/messages?requestingAccountId={me}"))
+        .map_err(|e| format!("não consegui carregar as mensagens: {e}"))?;
+    let mut messages: Vec<(String, bool, String, String)> = page["page"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let text = decode_body(message_body(m)?)?;
+            let at = m["createdAt"].as_str().unwrap_or_default().to_string();
+            let sender = m["senderId"].as_str().unwrap_or_default().to_string();
+            Some((at, sender == *me, sender, text))
+        })
+        .collect();
+    messages.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(messages.into_iter().map(|(_, mine, who, text)| (mine, who, text)).collect())
+}
+
+/// Histórico de uma conversa em grupo (`id` sem o prefixo `g:`).
+pub fn fetch_group_history(s: &Session, id: &str) -> Result<Vec<(bool, String, String)>, String> {
+    conversation_messages(s, id)
 }
 
 /// Conversa com um amigo, da mais antiga para a mais recente: (minha?, texto).
@@ -647,11 +753,11 @@ mod tests {
         // Mesmo formato do corpo visto na API: JSON em base64 com o texto em `msg`.
         let body = B64.encode(r#"{"mid":"x","sid":"abc","msg":"saeae","tst":1,"seq":1,"rec":false,"mts":[],"cty":"Persistent"}"#);
         let event = serde_json::json!({"type":"social.chat.v1.NEW_MESSAGE","payload":{"conversation":{"type":"dm"},"message":{"senderId":"abc","message":{"body":body}}}});
-        assert!(matches!(parse_event("social.chat.v1.NEW_MESSAGE", &event, "me"), Some(Event::Message { from, body }) if from == "abc" && body == "saeae"));
+        assert!(matches!(parse_event("social.chat.v1.NEW_MESSAGE", &event, "me"), Some(Event::Message { from, body, .. }) if from == "abc" && body == "saeae"));
         assert!(parse_event("social.chat.v1.NEW_MESSAGE", &event, "abc").is_none());
         // Formato real do evento ao vivo (capturado do servidor): corpo direto em `message.body`.
         let live = serde_json::json!({"type":"social.chat.v1.NEW_MESSAGE","payload":{"conversation":{"conversationId":"c","type":"dm"},"message":{"body":body,"senderId":"abc","msgId":"m","metadata":{}},"namespace":"_"}});
-        assert!(matches!(parse_event("social.chat.v1.NEW_MESSAGE", &live, "me"), Some(Event::Message { from, body }) if from == "abc" && body == "saeae"));
+        assert!(matches!(parse_event("social.chat.v1.NEW_MESSAGE", &live, "me"), Some(Event::Message { from, body, .. }) if from == "abc" && body == "saeae"));
         assert!(matches!(parse_event("friends.v1.FRIENDSHIP_REQUEST", &event, "me"), Some(Event::FriendsChanged)));
     }
 

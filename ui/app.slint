@@ -119,6 +119,7 @@ export component AppWindow inherits Window {
     in property <[FriendItem]> friends;
     in property <[FriendItem]> friend-requests;
     in property <[FriendItem]> friend-requests-sent;
+    in property <[FriendItem]> friend-groups;
     in property <int> friends-online;
     in property <int> friends-unread;
     in property <bool> social-connected;
@@ -204,6 +205,8 @@ export component AppWindow inherits Window {
     callback send-chat(text: string);
     callback answer-request(id: string, accept: bool);
     callback add-friend(name: string);
+    callback toggle-group-pick(id: string);
+    callback create-group(title: string);
 
     property <GameItem> context-game;
     property <length> context-x;
@@ -415,6 +418,9 @@ export component AppWindow inherits Window {
                 friends: root.friends;
                 requests: root.friend-requests;
                 sent: root.friend-requests-sent;
+                groups: root.friend-groups;
+                toggle-group-pick(id) => { root.toggle-group-pick(id); }
+                create-group(title) => { root.create-group(title); }
                 online-count: root.friends-online;
                 connected: root.social-connected;
                 status: root.social-status;
@@ -496,6 +502,9 @@ export component AppWindow inherits Window {
                 friends: root.friends;
                 requests: root.friend-requests;
                 sent: root.friend-requests-sent;
+                groups: root.friend-groups;
+                toggle-group-pick(id) => { root.toggle-group-pick(id); }
+                create-group(title) => { root.create-group(title); }
                 online-count: root.friends-online;
                 connected: root.social-connected;
                 status: root.social-status;

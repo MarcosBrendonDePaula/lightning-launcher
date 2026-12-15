@@ -155,6 +155,19 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_send_chat(on_state(st, |st, text: slint::SharedString| st.send_chat(&text)));
     let mut answer = on_state(st, |st, (id, accept): (slint::SharedString, bool)| st.answer_request(&id, accept));
     ui.on_answer_request(move |id, accept| answer((id, accept)));
+    // Novo grupo: os amigos marcados no painel (seleção guardada no Rust).
+    ui.on_toggle_group_pick(on_state(st, |st, id: slint::SharedString| {
+        let id = id.to_string();
+        if !st.social.group_picks.remove(&id) {
+            st.social.group_picks.insert(id);
+        }
+        st.social.rebuild();
+    }));
+    ui.on_create_group(on_state(st, |st, title: slint::SharedString| {
+        let ids: Vec<String> = st.social.group_picks.drain().collect();
+        st.create_group(&title, ids);
+        st.social.rebuild();
+    }));
     ui.on_add_friend(on_state(st, |st, name: slint::SharedString| st.add_friend(&name)));
 
     ui.on_play(on_state(st, |st, id: slint::SharedString| st.play(&id)));
