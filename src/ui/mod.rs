@@ -45,6 +45,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     ui.set_download_done(slint::ModelRc::from(state.borrow().downloads.done_model.clone()));
     ui.set_download_graph(slint::ModelRc::from(state.borrow().downloads.graph_model.clone()));
     ui.set_linked_accounts(slint::ModelRc::from(state.borrow().linked_model.clone()));
+    ui.set_collections(slint::ModelRc::from(state.borrow().collections_model.clone()));
+    ui.set_collection_member(slint::ModelRc::from(state.borrow().collection_member_model.clone()));
     state.borrow_mut().reset_install_target();
     state.borrow().rebuild_libraries();
     state.borrow_mut().start();

@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
 import { ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem } from "models.slint";
-import { ConfirmDialog } from "components/dialog.slint";
+import { ConfirmDialog, DialogFrame } from "components/dialog.slint";
+import { GhostButton } from "components/buttons.slint";
+import { TextField } from "components/text-field.slint";
 import { PopupMenu } from "components/menu.slint";
 import { AboutDialog } from "views/about-dialog.slint";
 import { DownloadsBar } from "views/downloads-bar.slint";
@@ -65,6 +67,8 @@ export component AppWindow inherits Window {
     in property <int> installed-count;
     in property <bool> installed-only;
     in property <string> library-filter;
+    in property <[string]> collections;
+    in property <[bool]> collection-member;
     in property <string> library-sort-label;
     in property <bool> searching;
 
@@ -132,6 +136,9 @@ export component AppWindow inherits Window {
     callback set-library-filter(view: string);
     callback cycle-sort();
     callback toggle-favorite(id: string);
+    callback set-collection-target(id: string);
+    callback toggle-collection(id: string, name: string);
+    callback delete-collection(name: string);
     callback toggle-hidden(id: string);
     callback open-game(id: string);
     callback go-home();
@@ -204,6 +211,9 @@ export component AppWindow inherits Window {
     property <string> uninstall-id;
     property <string> uninstall-title;
     property <bool> showing-about;
+    // Janela de coleções do jogo do menu de contexto (vazio = fechada).
+    property <string> collection-game;
+    property <string> collection-title;
 
     function show-context-menu(game: GameItem, x: length, y: length) {
         root.context-game = game;
@@ -231,6 +241,10 @@ export component AppWindow inherits Window {
             root.toggle-favorite(id);
         } else if action == "hide" {
             root.toggle-hidden(id);
+        } else if action == "collections" {
+            root.set-collection-target(id);
+            root.collection-game = id;
+            root.collection-title = title;
         }
     }
 
@@ -432,6 +446,7 @@ export component AppWindow inherits Window {
                 search(text) => { root.search(text); }
                 filter-changed(installed-only) => { root.set-filter(installed-only); }
                 view: root.library-filter;
+                collections: root.collections;
                 view-changed(v) => { root.set-library-filter(v); }
                 open-game(id) => { root.open-game(id); }
                 play-game(id) => { root.play(id); }
@@ -520,6 +535,7 @@ export component AppWindow inherits Window {
             { separator: true },
             { id: "favorite", label: root.context-game.favorite ? "Remover dos favoritos" : "Adicionar aos favoritos" },
             { id: "hide", label: root.context-game.hidden ? "Mostrar na biblioteca" : "Ocultar da biblioteca" },
+            { id: "collections", label: "Coleções…" },
             { separator: true },
             { id: "folder", label: "Abrir pasta do jogo", disabled: !root.context-game.installed },
             { id: "uninstall", label: "Desinstalar…", danger: true, disabled: !root.context-game.installed },
@@ -589,6 +605,47 @@ export component AppWindow inherits Window {
         uninstall-checked => { root.uninstall-checked(); }
         toggle-notify-online => { root.toggle-notify-online(); }
         toggle-auto-claim => { root.toggle-auto-claim(); }
+    }
+
+    if root.collection-game != "": DialogFrame {
+        title: "Coleções de " + root.collection-title;
+        dismissed => { root.collection-game = ""; }
+        if root.collections.length == 0: Text {
+            text: "Você ainda não criou coleções. Dê um nome abaixo para criar a primeira com este jogo.";
+            color: Theme.text-muted;
+            font-size: Theme.font-sm;
+            wrap: word-wrap;
+        }
+        for c[i] in root.collections: HorizontalLayout {
+            spacing: Theme.space-md;
+            Rectangle {
+                width: Theme.checkbox-size;
+                height: self.width;
+                border-radius: Theme.radius-sm / 2;
+                background: root.collection-member[i] ? Theme.accent-strong : Theme.raised;
+                if root.collection-member[i]: Icon { commands: Icons.check; size: Theme.icon-sm; color: Theme.text-on-accent; }
+                TouchArea { mouse-cursor: pointer; clicked => { root.toggle-collection(root.collection-game, c); } }
+            }
+            Text { text: c; color: Theme.text; font-size: Theme.font-md; vertical-alignment: center; horizontal-stretch: 1; }
+            Text {
+                text: "Apagar";
+                color: del.has-hover ? Theme.danger : Theme.text-dim;
+                font-size: Theme.font-sm;
+                vertical-alignment: center;
+                del := TouchArea { mouse-cursor: pointer; clicked => { root.delete-collection(c); } }
+            }
+        }
+        new-collection := TextField {
+            placeholder: "Nova coleção (Enter para criar)";
+            accepted(text) => {
+                root.toggle-collection(root.collection-game, text);
+                self.text = "";
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            GhostButton { text: "Fechar"; clicked => { root.collection-game = ""; } }
+        }
     }
 
     if root.showing-about: AboutDialog {

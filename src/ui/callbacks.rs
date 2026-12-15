@@ -125,6 +125,10 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_set_filter(on_state(st, State::set_installed_only));
     ui.on_set_library_filter(on_state(st, |st, v: slint::SharedString| st.set_library_view(&v)));
     ui.on_cycle_sort(on_state0(st, State::cycle_library_sort));
+    ui.on_set_collection_target(on_state(st, |st, id: slint::SharedString| st.collection_target = id.to_string()));
+    let mut toggle_col = on_state(st, |st, (id, name): (slint::SharedString, slint::SharedString)| st.toggle_collection(&id, &name));
+    ui.on_toggle_collection(move |id, name| toggle_col((id, name)));
+    ui.on_delete_collection(on_state(st, |st, name: slint::SharedString| st.delete_collection(&name)));
     ui.on_toggle_favorite(on_state(st, |st, id: slint::SharedString| st.toggle_favorite(&id)));
     ui.on_toggle_hidden(on_state(st, |st, id: slint::SharedString| st.toggle_hidden(&id)));
     ui.on_open_game(on_state(st, |st, id: slint::SharedString| st.open_game(&id)));

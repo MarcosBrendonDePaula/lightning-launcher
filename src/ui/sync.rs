@@ -103,6 +103,15 @@ fn sync_library(ui: &AppWindow, st: &State) {
     ui.set_installed_count(st.games.iter().filter(|g| st.installed.contains_key(&g.app_name)).count() as i32);
     ui.set_installed_only(st.installed_only);
     ui.set_library_filter(SharedString::from(if st.installed_only { "installed" } else { st.library_view.as_str() }));
+    let names: Vec<SharedString> = st.settings.collections.keys().map(|k| SharedString::from(k.as_str())).collect();
+    if st.collections_model.iter().ne(names.iter().cloned()) {
+        st.collections_model.set_vec(names);
+    }
+    // Coleções do jogo do menu de contexto (marcadas na janela de coleções).
+    let member: Vec<bool> = st.settings.collections.values().map(|c| c.contains(st.collection_target.as_str())).collect();
+    if st.collection_member_model.iter().ne(member.iter().cloned()) {
+        st.collection_member_model.set_vec(member);
+    }
     ui.set_library_sort_label(SharedString::from(match st.settings.library_sort.as_str() {
         "recent" => "Jogados recentemente",
         "size" => "Tamanho instalado",

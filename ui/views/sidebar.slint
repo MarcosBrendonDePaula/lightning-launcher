@@ -53,6 +53,7 @@ export component Sidebar inherits Rectangle {
     callback filter-changed(installed-only: bool);
     // Visão: "all", "installed", "favorites" ou "hidden".
     in property <string> view;
+    in property <[string]> collections;
     callback view-changed(view: string);
     callback open-game(id: string);
     callback play-game(id: string);
@@ -99,6 +100,16 @@ export component Sidebar inherits Rectangle {
                     clicked => { root.view-changed(chip.id); }
                 }
             }
+            // Coleções criadas pelo usuário, numa segunda linha.
+            if root.show-filters && root.collections.length > 0: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-sm;
+                for c in root.collections: FilterChip {
+                    text: c;
+                    active: root.view == "col:" + c;
+                    clicked => { root.view-changed("col:" + c); }
+                }
+            }
         }
 
         HorizontalLayout {
@@ -110,6 +121,7 @@ export component Sidebar inherits Rectangle {
                 text: root.view == "installed" ? "INSTALADOS (" + root.installed-count + ")"
                     : root.view == "favorites" ? "FAVORITOS (" + root.games.length + ")"
                     : root.view == "hidden" ? "OCULTOS (" + root.games.length + ")"
+                    : root.view != "" ? "COLEÇÃO (" + root.games.length + ")"
                     : "TODOS (" + root.total-count + ")";
                 color: Theme.text-muted;
                 font-size: Theme.font-sm;

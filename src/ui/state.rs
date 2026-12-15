@@ -120,6 +120,10 @@ pub struct State {
     /// Contas vinculadas (plataforma, nome), carregadas ao abrir a página Conta.
     pub linked: Vec<(String, String)>,
     pub linked_model: Rc<VecModel<slint::SharedString>>,
+    pub collections_model: Rc<VecModel<slint::SharedString>>,
+    pub collection_member_model: Rc<VecModel<bool>>,
+    /// Jogo cuja janela de coleções está aberta.
+    pub collection_target: String,
 }
 
 impl State {
@@ -163,6 +167,9 @@ impl State {
             show_window: false,
             linked: Vec::new(),
             linked_model: Default::default(),
+            collections_model: Default::default(),
+            collection_member_model: Default::default(),
+            collection_target: String::new(),
         }
     }
 
@@ -254,6 +261,7 @@ impl State {
         let hidden = self.settings.hidden.contains(app);
         let view_ok = match self.library_view.as_str() {
             "favorites" => self.settings.favorites.contains(app) && !hidden,
+            v if v.starts_with("col:") => self.settings.collections.get(&v[4..]).is_some_and(|c| c.contains(app)) && !hidden,
             // Ocultos só aparecem na própria visão.
             "hidden" => hidden,
             _ => !hidden,
@@ -305,6 +313,29 @@ impl State {
             return;
         };
         self.enqueue_install(dlc.app_name.clone(), dir);
+    }
+
+    /// Põe ou tira o jogo de uma coleção (criando a coleção se for nova).
+    pub fn toggle_collection(&mut self, app: &str, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let set = self.settings.collections.entry(name.to_string()).or_default();
+        if !set.remove(app) {
+            set.insert(app.to_string());
+        }
+        self.settings.save();
+        self.rebuild_lists();
+    }
+
+    pub fn delete_collection(&mut self, name: &str) {
+        self.settings.collections.remove(name);
+        if self.library_view == format!("col:{name}") {
+            self.library_view.clear();
+        }
+        self.settings.save();
+        self.rebuild_lists();
     }
 
     pub fn toggle_favorite(&mut self, app: &str) {

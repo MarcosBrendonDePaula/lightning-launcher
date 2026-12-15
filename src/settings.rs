@@ -35,6 +35,8 @@ pub struct Settings {
     pub hidden: BTreeSet<String>,
     /// Ordenação da biblioteca: "az", "recent" ou "size".
     pub library_sort: String,
+    /// Coleções criadas pelo usuário: nome -> jogos (appName).
+    pub collections: std::collections::BTreeMap<String, BTreeSet<String>>,
     /// Lista de desejos da loja (guardada no app) e o último desconto visto de cada jogo.
     pub wishlist: Vec<WishEntry>,
     /// Ordenação e filtro da busca da loja.
