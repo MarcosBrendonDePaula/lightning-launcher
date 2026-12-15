@@ -1,0 +1,11 @@
+// Área de toque que também avisa o clique direito, já em coordenadas da janela,
+// para quem escuta poder abrir um menu de contexto no ponto certo.
+export component ContextTouchArea inherits TouchArea {
+    callback context-requested(x: length, y: length);
+
+    pointer-event(event) => {
+        if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+            root.context-requested(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+}

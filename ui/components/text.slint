@@ -1,0 +1,27 @@
+import { Theme } from "../theme.slint";
+
+// Rótulo pequeno em caixa alta.
+export component Caption inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.font-xs;
+    font-weight: Theme.weight-medium;
+    letter-spacing: Theme.label-tracking;
+}
+
+// Rótulo com o valor logo abaixo.
+export component LabeledValue {
+    in property <string> label;
+    in property <string> value;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-xs;
+        Caption { text: root.label; }
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-size: Theme.font-md;
+            overflow: elide;
+        }
+    }
+}

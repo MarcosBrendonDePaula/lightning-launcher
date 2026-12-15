@@ -1,0 +1,26 @@
+import { Theme } from "../theme.slint";
+
+export component ProgressBar {
+    // De 0 a 1.
+    in property <float> progress;
+
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        alignment: center;
+        track := Rectangle {
+            height: Theme.progress-height;
+            border-radius: self.height / 2;
+            background: Theme.disabled;
+            clip: true;
+
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.progress, 0, 1);
+                border-radius: parent.border-radius;
+                background: Theme.accent;
+                animate width { duration: Theme.normal; }
+            }
+        }
+    }
+}

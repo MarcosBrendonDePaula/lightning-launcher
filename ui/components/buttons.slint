@@ -1,0 +1,189 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+
+// Todos os botões se centralizam na vertical, para caber em linhas de qualquer altura.
+
+// Botão principal de ação (JOGAR, INSTALAR).
+export component BigButton {
+    in property <string> text;
+    in property <string> icon;
+    in property <color> base: Theme.accent-strong;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: Theme.big-button-height;
+            min-width: Theme.big-button-min-width;
+            border-radius: Theme.radius-sm;
+            background: !root.enabled ? Theme.disabled : touch.pressed ? root.base.darker(20%) : touch.has-hover ? root.base.brighter(15%) : root.base;
+            animate background { duration: Theme.fast; }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: Theme.space-sm;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                if root.icon != "": Icon {
+                    commands: root.icon;
+                    filled: true;
+                    color: root.enabled ? Theme.text-on-accent : Theme.text-dim;
+                }
+                Text {
+                    text: root.text;
+                    color: root.enabled ? Theme.text-on-accent : Theme.text-dim;
+                    font-size: Theme.font-xl;
+                    font-weight: Theme.weight-bold;
+                    letter-spacing: Theme.label-tracking;
+                    vertical-alignment: center;
+                }
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+        }
+    }
+}
+
+// Botão secundário com contorno.
+export component GhostButton {
+    in property <string> text;
+    in property <color> foreground: Theme.text;
+    callback clicked;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: Theme.control-height;
+            border-radius: Theme.radius-sm;
+            border-width: Theme.hairline;
+            border-color: Theme.border;
+            background: touch.pressed ? Theme.overlay : touch.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.fast; }
+
+            HorizontalLayout {
+                padding-left: Theme.space-lg;
+                padding-right: Theme.space-lg;
+                Text {
+                    text: root.text;
+                    color: root.foreground;
+                    font-size: Theme.font-md;
+                    vertical-alignment: center;
+                }
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+        }
+    }
+}
+
+// Botão quadrado só com ícone.
+export component IconButton {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <length> icon-size: Theme.icon-size;
+    callback clicked;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: Theme.control-height;
+            height: Theme.control-height;
+            border-radius: Theme.radius-sm;
+            background: touch.pressed ? Theme.overlay : touch.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.fast; }
+
+            Icon {
+                commands: root.icon;
+                size: root.icon-size;
+                color: !root.enabled ? Theme.text-dim : touch.has-hover ? Theme.text : Theme.text-muted;
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+        }
+    }
+}
+
+// Aba de navegação: texto com sublinhado quando ativa.
+export component TabButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <length> font-size: Theme.font-lg;
+    callback clicked;
+
+    min-width: label.preferred-width + 2 * Theme.space-lg;
+    horizontal-stretch: 0;
+
+    label := Text {
+        text: root.text;
+        color: root.active || touch.has-hover ? Theme.text : Theme.text-muted;
+        font-size: root.font-size;
+        font-weight: Theme.weight-medium;
+        letter-spacing: Theme.label-tracking;
+        animate color { duration: Theme.fast; }
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        width: label.preferred-width;
+        height: Theme.selection-bar;
+        background: root.active ? Theme.accent : transparent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Opção de filtro em formato de pílula.
+export component FilterChip {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: Theme.control-height - Theme.space-xs;
+            border-radius: Theme.radius-sm;
+            background: root.active ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.fast; }
+
+            Text {
+                text: root.text;
+                color: root.active ? Theme.text : Theme.text-muted;
+                font-size: Theme.font-xs;
+                font-weight: Theme.weight-medium;
+                letter-spacing: Theme.label-tracking;
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+        }
+    }
+}

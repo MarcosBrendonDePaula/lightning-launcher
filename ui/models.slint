@@ -1,0 +1,31 @@
+// Estruturas trocadas entre o Rust e a interface.
+
+export struct GameItem {
+    id: string,
+    title: string,
+    icon: image,
+    cover: image,
+    installed: bool,
+}
+
+// Par rótulo/valor mostrado nas estatísticas e nos detalhes do jogo.
+export struct InfoItem {
+    label: string,
+    value: string,
+}
+
+// Jogo aberto na página de detalhes; `id` vazio significa "nenhum" (tela Início).
+export struct GameDetails {
+    id: string,
+    title: string,
+    description: string,
+    hero: image,
+    installed: bool,
+    installing: bool,
+}
+
+export struct DownloadJob {
+    active: bool,
+    id: string,
+    title: string,
+}

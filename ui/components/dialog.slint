@@ -1,0 +1,66 @@
+import { Theme } from "../theme.slint";
+import { GhostButton } from "buttons.slint";
+
+// Painel modal sobre um fundo escurecido; clicar fora dispensa.
+export component DialogFrame inherits Rectangle {
+    in property <string> title;
+    callback dismissed();
+
+    background: Theme.scrim;
+
+    TouchArea {
+        clicked => { root.dismissed(); }
+    }
+
+    Rectangle {
+        width: Theme.dialog-width;
+        height: content.preferred-height;
+        background: Theme.raised;
+        border-radius: Theme.radius-lg;
+        border-width: Theme.hairline;
+        border-color: Theme.border;
+
+        // Impede que cliques dentro do painel cheguem ao fundo.
+        TouchArea { }
+
+        content := VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-lg;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: Theme.weight-bold;
+                wrap: word-wrap;
+            }
+            @children
+        }
+    }
+}
+
+export component ConfirmDialog inherits DialogFrame {
+    in property <string> message;
+    in property <string> confirm-text;
+    callback confirmed();
+
+    Text {
+        text: root.message;
+        color: Theme.text-muted;
+        font-size: Theme.font-md;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-sm;
+        GhostButton {
+            text: "Cancelar";
+            clicked => { root.dismissed(); }
+        }
+        GhostButton {
+            text: root.confirm-text;
+            foreground: Theme.danger;
+            clicked => { root.confirmed(); }
+        }
+    }
+}

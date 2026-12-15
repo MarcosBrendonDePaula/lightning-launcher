@@ -1,0 +1,28 @@
+import { Theme } from "../theme.slint";
+import { GhostButton } from "../components/buttons.slint";
+import { DialogFrame } from "../components/dialog.slint";
+
+export component AboutDialog inherits DialogFrame {
+    in property <string> version;
+
+    title: "Fast Launcher";
+
+    Text {
+        text: "Versão " + root.version;
+        color: Theme.accent;
+        font-size: Theme.font-md;
+    }
+    Text {
+        text: "Launcher leve e não oficial para a sua biblioteca da Epic Games. Este projeto não tem vínculo com a Epic Games.";
+        color: Theme.text-muted;
+        font-size: Theme.font-md;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        GhostButton {
+            text: "Fechar";
+            clicked => { root.dismissed(); }
+        }
+    }
+}

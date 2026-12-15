@@ -1,0 +1,102 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { ProgressBar } from "../components/progress-bar.slint";
+import { Caption } from "../components/text.slint";
+
+// Resumo do download ao centro da barra; clicar leva ao jogo.
+component DownloadSummary inherits Rectangle {
+    in property <bool> active;
+    in property <string> title;
+    in property <string> phase;
+    in property <float> progress;
+    in property <string> progress-text;
+    callback clicked();
+
+    width: Theme.downloads-width;
+    background: root.active && touch.has-hover ? Theme.hover : transparent;
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+        Icon {
+            commands: Icons.download;
+            color: root.active ? Theme.accent : Theme.text-dim;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.space-xs;
+            Text {
+                text: root.active ? root.title : "Downloads";
+                color: root.active ? Theme.text : Theme.text-muted;
+                font-size: Theme.font-sm;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            if root.active: ProgressBar { progress: root.progress; }
+            Caption {
+                text: root.active ? root.phase + "  •  " + root.progress-text : "Nenhum download em andamento";
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Barra inferior: status à esquerda, download ao centro, resumo à direita.
+export component DownloadsBar inherits Rectangle {
+    in property <string> status;
+    in property <string> summary;
+    in property <bool> downloading;
+    in property <string> download-title;
+    in property <string> download-phase;
+    in property <float> download-progress;
+    in property <string> download-text;
+    callback open-download();
+
+    height: Theme.downloads-bar-height;
+    background: Theme.surface;
+
+    Rectangle {
+        y: 0;
+        height: Theme.hairline;
+        background: Theme.border;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        Text {
+            horizontal-stretch: 1;
+            text: root.status;
+            color: Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        DownloadSummary {
+            active: root.downloading;
+            title: root.download-title;
+            phase: root.download-phase;
+            progress: root.download-progress;
+            progress-text: root.download-text;
+            clicked => { root.open-download(); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.summary;
+            color: Theme.text-dim;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+}

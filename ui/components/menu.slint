@@ -1,0 +1,197 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+
+// Um menu é uma lista plana: os itens de um submenu apontam para o pai em `parent`.
+export struct MenuEntry {
+    id: string,
+    label: string,
+    parent: string,
+    has-submenu: bool,
+    separator: bool,
+    disabled: bool,
+    danger: bool,
+    checked: bool,
+}
+
+export struct MenuGroup {
+    title: string,
+    entries: [MenuEntry],
+}
+
+component MenuRow inherits Rectangle {
+    in property <MenuEntry> entry;
+    in property <bool> shown;
+    // Mantém o item aceso enquanto o submenu dele está aberto.
+    in property <bool> highlighted;
+    callback activated();
+    callback hovered();
+
+    property <bool> lit: (touch.has-hover || root.highlighted) && !root.entry.disabled;
+
+    visible: root.shown;
+    height: !root.shown ? 0 : root.entry.separator ? Theme.menu-separator-height : Theme.menu-row-height;
+
+    if root.entry.separator: Rectangle {
+        height: Theme.hairline;
+        background: Theme.border;
+    }
+
+    if !root.entry.separator: Rectangle {
+        border-radius: Theme.radius-sm;
+        background: root.lit ? Theme.accent-soft : transparent;
+
+        HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-sm;
+            spacing: Theme.space-sm;
+            Text {
+                horizontal-stretch: 1;
+                text: root.entry.label;
+                color: root.entry.disabled ? Theme.text-dim : root.entry.danger ? Theme.danger : Theme.text;
+                font-size: Theme.font-md;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.entry.checked: Icon {
+                commands: Icons.check;
+                size: Theme.icon-sm;
+                color: Theme.accent;
+            }
+            if root.entry.has-submenu: Icon {
+                commands: Icons.chevron-right;
+                size: Theme.icon-sm;
+                color: Theme.text-muted;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.shown && !root.entry.separator;
+        clicked => {
+            if !root.entry.disabled && !root.entry.has-submenu {
+                root.activated();
+            }
+        }
+        changed has-hover => {
+            if self.has-hover {
+                root.hovered();
+            }
+        }
+    }
+}
+
+component MenuPanel inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    // Mostra só os itens cujo pai é este ("" = nível principal).
+    in property <string> parent-id;
+    in property <string> open-submenu;
+    callback activated(id: string);
+    callback row-hovered(entry: MenuEntry, row-y: length);
+
+    width: Theme.menu-width;
+    height: rows.preferred-height;
+    background: Theme.overlay;
+    border-radius: Theme.radius-md;
+    border-width: Theme.hairline;
+    border-color: Theme.border;
+
+    // Engole cliques nas bordas para não fechar o menu por engano.
+    TouchArea { }
+
+    rows := VerticalLayout {
+        padding: Theme.space-xs;
+        for entry in root.entries: MenuRow {
+            entry: entry;
+            shown: entry.parent == root.parent-id;
+            highlighted: entry.has-submenu && entry.id == root.open-submenu;
+            activated => { root.activated(entry.id); }
+            hovered => { root.row-hovered(entry, self.y); }
+        }
+    }
+}
+
+// Menu suspenso com um nível de submenu, aberto ao lado do item apontado.
+export component PopupMenu inherits PopupWindow {
+    in property <[MenuEntry]> entries;
+    callback activated(id: string);
+
+    property <string> open-submenu;
+    property <length> submenu-y;
+
+    close-policy: PopupClosePolicy.close-on-click-outside;
+    width: root.open-submenu == "" ? main.width : submenu.x + submenu.width;
+    height: root.open-submenu == "" ? main.height : max(main.height, submenu.y + submenu.height);
+
+    main := MenuPanel {
+        x: 0;
+        y: 0;
+        entries: root.entries;
+        open-submenu: root.open-submenu;
+        row-hovered(entry, row-y) => {
+            root.open-submenu = entry.has-submenu && !entry.disabled ? entry.id : "";
+            root.submenu-y = row-y - Theme.space-xs;
+        }
+        activated(id) => {
+            root.close();
+            root.activated(id);
+        }
+    }
+
+    submenu := MenuPanel {
+        visible: root.open-submenu != "";
+        x: main.width - Theme.space-xs;
+        y: root.submenu-y;
+        entries: root.entries;
+        parent-id: root.open-submenu;
+        activated(id) => {
+            root.close();
+            root.activated(id);
+        }
+    }
+}
+
+component MenuTitle inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    min-width: label.preferred-width + 2 * Theme.space-md;
+    background: touch.has-hover ? Theme.hover : transparent;
+
+    label := Text {
+        text: root.text;
+        color: touch.has-hover ? Theme.text : Theme.text-muted;
+        font-size: Theme.font-md;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Barra de menus: uma fileira de títulos que abrem menus suspensos.
+export component MenuStrip {
+    in property <[MenuGroup]> menus;
+    callback activated(id: string);
+
+    property <int> current;
+    property <length> popup-x;
+
+    HorizontalLayout {
+        alignment: start;
+        for menu[index] in root.menus: MenuTitle {
+            text: menu.title;
+            clicked => {
+                root.current = index;
+                root.popup-x = self.x;
+                popup.show();
+            }
+        }
+    }
+
+    popup := PopupMenu {
+        x: root.popup-x;
+        y: root.height;
+        entries: root.menus[root.current].entries;
+        activated(id) => { root.activated(id); }
+    }
+}

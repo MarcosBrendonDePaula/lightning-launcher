@@ -1,0 +1,249 @@
+import { Theme } from "theme.slint";
+import { DownloadJob, GameDetails, GameItem, InfoItem } from "models.slint";
+import { ConfirmDialog } from "components/dialog.slint";
+import { PopupMenu } from "components/menu.slint";
+import { AboutDialog } from "views/about-dialog.slint";
+import { DownloadsBar } from "views/downloads-bar.slint";
+import { GamePage } from "views/game-page.slint";
+import { LibraryHome } from "views/library-home.slint";
+import { LoginView } from "views/login.slint";
+import { Sidebar } from "views/sidebar.slint";
+import { TopBar } from "views/top-bar.slint";
+
+export { DownloadJob, GameDetails, GameItem, InfoItem }
+
+// A janela só declara o que o Rust enxerga e monta as telas.
+export component AppWindow inherits Window {
+    // Sessão e estado geral.
+    in property <bool> logged-in;
+    in property <bool> busy;
+    in property <string> status;
+    in property <string> startup;
+    in property <string> display-name;
+    in property <string> app-version;
+
+    // Loja: o Rust desenha o navegador por cima desta faixa da janela.
+    in property <bool> store-open;
+    out property <length> store-top: Theme.menu-bar-height + Theme.nav-bar-height;
+    out property <length> store-bottom: Theme.downloads-bar-height;
+
+    // Biblioteca.
+    in property <[GameItem]> games;
+    in property <[GameItem]> recent-games;
+    in property <int> total-games;
+    in property <int> installed-count;
+    in property <bool> installed-only;
+    in property <bool> searching;
+
+    // Jogo aberto na página de detalhes.
+    in property <GameDetails> current;
+    in property <[InfoItem]> current-stats;
+    in property <[InfoItem]> current-details;
+    in property <bool> can-install: true;
+    in-out property <string> install-dir;
+
+    // Instalação em andamento. O progresso fica fora de `job` porque muda várias
+    // vezes por segundo e não deve redesenhar quem só quer saber qual é o jogo.
+    in property <DownloadJob> job;
+    in property <float> job-progress;
+    in property <string> job-phase;
+    in property <string> job-text;
+
+    callback open-login();
+    callback submit-code(code: string);
+    callback search(text: string);
+    callback set-filter(installed-only: bool);
+    callback open-game(id: string);
+    callback go-home();
+    callback play(id: string);
+    callback install();
+    callback cancel();
+    callback uninstall(id: string);
+    callback open-folder(id: string);
+    callback refresh();
+    callback logout();
+    callback open-store();
+    callback quit();
+
+    property <GameItem> context-game;
+    property <length> context-x;
+    property <length> context-y;
+    property <string> uninstall-id;
+    property <string> uninstall-title;
+    property <bool> showing-about;
+
+    function show-context-menu(game: GameItem, x: length, y: length) {
+        root.context-game = game;
+        root.context-x = x;
+        root.context-y = y;
+        context-menu.show();
+    }
+
+    function ask-uninstall(id: string, title: string) {
+        root.uninstall-id = id;
+        root.uninstall-title = title;
+    }
+
+    // Ações que valem para um jogo qualquer (menu de contexto ou menu "Jogos").
+    function game-action(action: string, id: string, title: string) {
+        if action == "play" {
+            root.play(id);
+        } else if action == "open" {
+            root.open-game(id);
+        } else if action == "folder" {
+            root.open-folder(id);
+        } else if action == "uninstall" {
+            root.ask-uninstall(id, title);
+        }
+    }
+
+    function menu-action(action: string) {
+        if action == "refresh" {
+            root.refresh();
+        } else if action == "logout" {
+            root.logout();
+        } else if action == "quit" {
+            root.quit();
+        } else if action == "home" {
+            root.go-home();
+        } else if action == "filter-all" {
+            root.set-filter(false);
+        } else if action == "filter-installed" {
+            root.set-filter(true);
+        } else if action == "downloads" {
+            root.open-game(root.job.id);
+        } else if action == "store" {
+            root.open-store();
+        } else if action == "about" {
+            root.showing-about = true;
+        } else {
+            root.game-action(action, root.current.id, root.current.title);
+        }
+    }
+
+    title: "Fast Launcher";
+    preferred-width: 1180px;
+    preferred-height: 740px;
+    min-width: 820px;
+    min-height: 560px;
+    background: Theme.base;
+    default-font-size: Theme.font-md;
+
+    if !root.logged-in: LoginView {
+        status: root.status;
+        busy: root.busy;
+        open-login => { root.open-login(); }
+        submit-code(code) => { root.submit-code(code); }
+    }
+
+    if root.logged-in: VerticalLayout {
+        TopBar {
+            display-name: root.display-name;
+            busy: root.busy;
+            game-open: root.current.id != "";
+            game-installed: root.current.installed;
+            downloading: root.job.active;
+            installed-only: root.installed-only;
+            store-active: root.store-open;
+            action(id) => { root.menu-action(id); }
+        }
+
+        // Fundo da loja enquanto o navegador carrega; ele é posto por cima pelo Rust.
+        if root.store-open: Rectangle {
+            vertical-stretch: 1;
+            background: Theme.base;
+            Text {
+                text: "Carregando a loja…";
+                color: Theme.text-dim;
+                font-size: Theme.font-md;
+            }
+        }
+
+        if !root.store-open: HorizontalLayout {
+            vertical-stretch: 1;
+
+            Sidebar {
+                games: root.games;
+                selected-id: root.current.id;
+                downloading-id: root.job.id;
+                total-count: root.total-games;
+                installed-count: root.installed-count;
+                installed-only: root.installed-only;
+                go-home => { root.go-home(); }
+                search(text) => { root.search(text); }
+                filter-changed(installed-only) => { root.set-filter(installed-only); }
+                open-game(id) => { root.open-game(id); }
+                play-game(id) => { root.play(id); }
+                context-requested(game, x, y) => { root.show-context-menu(game, x, y); }
+            }
+
+            if root.current.id == "": LibraryHome {
+                horizontal-stretch: 1;
+                games: root.games;
+                recent: root.searching || root.installed-only ? [] : root.recent-games;
+                heading: root.searching ? "RESULTADOS" : root.installed-only ? "INSTALADOS" : "TODOS OS JOGOS";
+                loading: root.busy;
+                open-game(id) => { root.open-game(id); }
+                context-requested(game, x, y) => { root.show-context-menu(game, x, y); }
+            }
+
+            if root.current.id != "": GamePage {
+                horizontal-stretch: 1;
+                game: root.current;
+                stats: root.current-stats;
+                details: root.current-details;
+                can-install: root.can-install;
+                progress: root.job-progress;
+                progress-text: root.job-text;
+                phase: root.job-phase;
+                install-dir <=> root.install-dir;
+                play => { root.play(root.current.id); }
+                install => { root.install(); }
+                cancel => { root.cancel(); }
+                open-folder => { root.open-folder(root.current.id); }
+                uninstall => { root.ask-uninstall(root.current.id, root.current.title); }
+            }
+        }
+
+        DownloadsBar {
+            status: root.status;
+            summary: root.startup;
+            downloading: root.job.active;
+            download-title: root.job.title;
+            download-phase: root.job-phase;
+            download-progress: root.job-progress;
+            download-text: root.job-text;
+            open-download => { root.open-game(root.job.id); }
+        }
+    }
+
+    context-menu := PopupMenu {
+        // Mantém o menu inteiro dentro da janela quando o clique é perto da borda.
+        x: min(root.context-x, root.width - self.width - Theme.space-sm);
+        y: min(root.context-y, root.height - self.height - Theme.space-sm);
+        entries: [
+            root.context-game.installed ? { id: "play", label: "Jogar" } : { id: "open", label: "Instalar…" },
+            { id: "open", label: "Ver página do jogo" },
+            { separator: true },
+            { id: "folder", label: "Abrir pasta do jogo", disabled: !root.context-game.installed },
+            { id: "uninstall", label: "Desinstalar…", danger: true, disabled: !root.context-game.installed },
+        ];
+        activated(id) => { root.game-action(id, root.context-game.id, root.context-game.title); }
+    }
+
+    if root.uninstall-id != "": ConfirmDialog {
+        title: "Desinstalar " + root.uninstall-title + "?";
+        message: "Os arquivos do jogo serão apagados deste computador. Ele continua na sua biblioteca e pode ser instalado de novo.";
+        confirm-text: "Desinstalar";
+        dismissed => { root.uninstall-id = ""; }
+        confirmed => {
+            root.uninstall(root.uninstall-id);
+            root.uninstall-id = "";
+        }
+    }
+
+    if root.showing-about: AboutDialog {
+        version: root.app-version;
+        dismissed => { root.showing-about = false; }
+    }
+}

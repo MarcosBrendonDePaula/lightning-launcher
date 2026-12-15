@@ -1,0 +1,127 @@
+//! Copia o estado para as propriedades da janela.
+
+use super::format;
+use super::state::{Models, State};
+use crate::epic::{self, Game};
+use crate::{AppWindow, DownloadJob, GameDetails, InfoItem};
+use slint::{Model, ModelRc, VecModel};
+use std::sync::atomic::Ordering;
+
+/// Entrega à janela as listas que ela observa; feito uma vez, na abertura.
+pub fn attach_models(ui: &AppWindow, models: &Models) {
+    ui.set_games(ModelRc::from(models.games.clone()));
+    ui.set_recent_games(ModelRc::from(models.recent.clone()));
+    ui.set_current_stats(ModelRc::from(models.stats.clone()));
+    ui.set_current_details(ModelRc::from(models.details.clone()));
+}
+
+pub fn sync(ui: &AppWindow, st: &mut State) {
+    sync_session(ui, st);
+    sync_library(ui, st);
+    sync_job(ui, st);
+    sync_current(ui, st);
+}
+
+fn sync_session(ui: &AppWindow, st: &State) {
+    // Com sessão salva, já mostra a biblioteca em cache enquanto o login é retomado.
+    let resuming = st.busy > 0 && epic::has_saved_session();
+    ui.set_logged_in(st.session.is_some() || resuming);
+    ui.set_busy(st.busy > 0);
+    ui.set_store_open(st.store_open);
+    ui.set_status(st.status.clone().into());
+    ui.set_display_name(st.session.as_ref().map(|s| s.display_name.clone()).unwrap_or_default().into());
+}
+
+fn sync_library(ui: &AppWindow, st: &State) {
+    ui.set_total_games(st.games.len() as i32);
+    ui.set_installed_count(st.games.iter().filter(|g| st.installed.contains_key(&g.app_name)).count() as i32);
+    ui.set_installed_only(st.installed_only);
+    ui.set_searching(!st.search.is_empty());
+}
+
+fn sync_job(ui: &AppWindow, st: &State) {
+    ui.set_can_install(st.job.is_none());
+    let Some((app, progress)) = &st.job else {
+        ui.set_job(DownloadJob::default());
+        return;
+    };
+    let title = st.game(app).map_or(app.clone(), |g| g.title.clone());
+    ui.set_job(DownloadJob { active: true, id: app.into(), title: title.into() });
+
+    let done = progress.done.load(Ordering::Relaxed);
+    let total = progress.total.load(Ordering::Relaxed).max(1);
+    ui.set_job_progress(done as f32 / total as f32);
+    ui.set_job_text(format!("{} / {}", format::size(done), format::size(total)).into());
+    ui.set_job_phase(progress.phase.lock().unwrap().clone().into());
+}
+
+fn sync_current(ui: &AppWindow, st: &mut State) {
+    let Some(game) = st.selected_game().cloned() else {
+        ui.set_current(GameDetails::default());
+        return;
+    };
+    if let Some(dir) = st.pending_install_dir.take() {
+        ui.set_install_dir(dir.into());
+    }
+    let installed = st.installed.contains_key(&game.app_name);
+    if !installed {
+        st.request_sizes(&game);
+    }
+
+    let app = &game.app_name;
+    ui.set_current(GameDetails {
+        id: app.into(),
+        title: game.title.clone().into(),
+        description: game.description.clone().into(),
+        // Enquanto o banner não chega, a capa ocupa o lugar.
+        hero: st.heroes.get(app).or_else(|| st.covers.get(app)).cloned().unwrap_or_default(),
+        installed,
+        installing: st.job.as_ref().is_some_and(|(job_app, _)| job_app == app),
+    });
+    set_if_changed(&st.models.stats, stats(st, &game));
+    set_if_changed(&st.models.details, details(st, &game));
+}
+
+fn info(label: &str, value: impl Into<String>) -> InfoItem {
+    InfoItem { label: label.into(), value: value.into().into() }
+}
+
+/// Números mostrados ao lado do botão principal da página do jogo.
+fn stats(st: &State, game: &Game) -> Vec<InfoItem> {
+    if let Some(installed) = st.installed.get(&game.app_name) {
+        let last_session = st.last_played.seconds_since(&game.app_name).map_or("Nunca".into(), format::time_ago);
+        return vec![
+            info("ÚLTIMA SESSÃO", last_session),
+            info("ESPAÇO EM DISCO", format::size(installed.size)),
+            info("VERSÃO", installed.version.clone()),
+        ];
+    }
+    match st.sizes.get(&game.app_name) {
+        Some(Ok((download, on_disk))) => vec![
+            info("DOWNLOAD", format::size(*download)),
+            info("ESPAÇO NECESSÁRIO", format::size(*on_disk)),
+        ],
+        Some(Err(message)) => vec![info("TAMANHO", message.clone())],
+        None => vec![info("TAMANHO", "Entre na conta para calcular")],
+    }
+}
+
+fn details(st: &State, game: &Game) -> Vec<InfoItem> {
+    let mut items = Vec::new();
+    if !game.developer.is_empty() {
+        items.push(info("DESENVOLVEDOR", game.developer.clone()));
+    }
+    items.push(info("IDENTIFICADOR", game.app_name.clone()));
+    if let Some(installed) = st.installed.get(&game.app_name) {
+        items.push(info("PASTA DE INSTALAÇÃO", installed.path.display().to_string()));
+    }
+    items
+}
+
+/// Evita redesenhar a lista quando o conteúdo é o mesmo (o sync roda a cada
+/// intervalo durante uma instalação).
+fn set_if_changed<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.iter().ne(rows.iter().cloned()) {
+        model.set_vec(rows);
+    }
+}

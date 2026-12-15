@@ -1,0 +1,100 @@
+// Tokens de design: toda cor, tamanho, espaçamento e duração da interface sai daqui.
+export global Theme {
+    // Superfícies, da mais funda à mais elevada.
+    out property <color> base: #0e1018;
+    out property <color> surface: #141724;
+    out property <color> raised: #1c2031;
+    out property <color> overlay: #23283c;
+    out property <color> border: #2c3250;
+    out property <color> scrim: #05060bcc;
+    out property <color> hover: #ffffff12;
+
+    // Texto.
+    out property <color> text: #e9ebf5;
+    out property <color> text-muted: #9aa1bd;
+    out property <color> text-dim: #626a88;
+    out property <color> text-on-accent: #ffffff;
+
+    // Cores de ação.
+    out property <color> accent: #8794ff;
+    out property <color> accent-strong: #5866e8;
+    out property <color> accent-soft: #8794ff38;
+    out property <color> play: #2fae68;
+    out property <color> danger: #f07272;
+    out property <color> disabled: #2f3447;
+
+    // Tipografia.
+    out property <length> font-xs: 11px;
+    out property <length> font-sm: 12px;
+    out property <length> font-md: 13px;
+    out property <length> font-lg: 15px;
+    out property <length> font-xl: 19px;
+    out property <length> font-hero: 34px;
+    out property <length> label-tracking: 1px;
+    out property <int> weight-medium: 600;
+    out property <int> weight-bold: 800;
+
+    // Espaçamentos.
+    out property <length> space-xs: 4px;
+    out property <length> space-sm: 8px;
+    out property <length> space-md: 12px;
+    out property <length> space-lg: 16px;
+    out property <length> space-xl: 24px;
+    out property <length> space-xxl: 32px;
+
+    // Cantos e traços.
+    out property <length> radius-sm: 3px;
+    out property <length> radius-md: 6px;
+    out property <length> radius-lg: 12px;
+    out property <length> hairline: 1px;
+    out property <length> outline: 2px;
+    out property <length> selection-bar: 3px;
+
+    // Animações.
+    out property <duration> fast: 90ms;
+    out property <duration> normal: 180ms;
+
+    // Controles.
+    out property <length> control-height: 32px;
+    out property <length> big-button-height: 46px;
+    out property <length> big-button-min-width: 190px;
+    out property <length> icon-size: 18px;
+    out property <length> icon-sm: 14px;
+    out property <length> icon-stroke: 1.6px;
+    out property <length> progress-height: 6px;
+    out property <length> spinner-size: 18px;
+
+    // Menus e diálogos.
+    out property <length> menu-width: 240px;
+    out property <length> menu-row-height: 30px;
+    out property <length> menu-separator-height: 9px;
+    out property <length> dialog-width: 420px;
+
+    // Estrutura da janela.
+    out property <length> menu-bar-height: 32px;
+    out property <length> nav-bar-height: 50px;
+    out property <length> sidebar-width: 280px;
+    out property <length> downloads-bar-height: 50px;
+    out property <length> downloads-width: 380px;
+    out property <length> row-height: 36px;
+    out property <length> row-cover-width: 21px;
+    out property <length> row-cover-height: 28px;
+
+    // Grade do Início: as capas são verticais (3:4).
+    out property <length> card-min-width: 150px;
+    out property <float> card-aspect: 4 / 3;
+    out property <length> card-lift: 4px;
+    out property <length> shelf-heading-height: 34px;
+    out property <length> badge-size: 20px;
+
+    // Página do jogo.
+    out property <float> hero-aspect: 0.32;
+    out property <length> hero-max-height: 300px;
+    out property <length> action-bar-height: 78px;
+    out property <length> sub-tabs-height: 40px;
+    out property <length> page-progress-width: 420px;
+    out property <length> install-dir-width: 420px;
+
+    // Login.
+    out property <length> login-card-width: 440px;
+}

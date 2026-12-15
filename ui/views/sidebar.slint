@@ -1,0 +1,106 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { GameItem } from "../models.slint";
+import { FilterChip } from "../components/buttons.slint";
+import { GameRow } from "../components/game-row.slint";
+import { SearchBox } from "../components/search-box.slint";
+
+// Atalho para a tela Início, no topo da lateral.
+component HomeRow inherits Rectangle {
+    in property <bool> selected;
+    callback clicked();
+
+    height: Theme.row-height + Theme.space-sm;
+    background: root.selected ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.fast; }
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        spacing: Theme.space-md;
+        Icon {
+            commands: Icons.home;
+            color: root.selected ? Theme.text : Theme.text-muted;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: "INÍCIO";
+            color: root.selected ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-md;
+            font-weight: Theme.weight-medium;
+            letter-spacing: Theme.label-tracking;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Lateral da biblioteca: Início, busca, filtro e a lista de jogos.
+export component Sidebar inherits Rectangle {
+    in property <[GameItem]> games;
+    in property <string> selected-id;
+    in property <string> downloading-id;
+    in property <int> total-count;
+    in property <int> installed-count;
+    in property <bool> installed-only;
+    callback go-home();
+    callback search(text: string);
+    callback filter-changed(installed-only: bool);
+    callback open-game(id: string);
+    callback play-game(id: string);
+    callback context-requested(game: GameItem, x: length, y: length);
+
+    width: Theme.sidebar-width;
+    background: Theme.surface;
+
+    VerticalLayout {
+        HomeRow {
+            selected: root.selected-id == "";
+            clicked => { root.go-home(); }
+        }
+
+        VerticalLayout {
+            padding: Theme.space-sm;
+            spacing: Theme.space-sm;
+            SearchBox {
+                edited(text) => { root.search(text); }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-xs;
+                FilterChip {
+                    text: "TODOS (" + root.total-count + ")";
+                    active: !root.installed-only;
+                    clicked => { root.filter-changed(false); }
+                }
+                FilterChip {
+                    text: "INSTALADOS (" + root.installed-count + ")";
+                    active: root.installed-only;
+                    clicked => { root.filter-changed(true); }
+                }
+            }
+        }
+
+        ListView {
+            vertical-stretch: 1;
+            for game in root.games: GameRow {
+                title: game.title;
+                icon: game.icon;
+                installed: game.installed;
+                selected: game.id == root.selected-id;
+                downloading: game.id == root.downloading-id;
+                clicked => { root.open-game(game.id); }
+                double-clicked => { root.play-game(game.id); }
+                context-requested(x, y) => { root.context-requested(game, x, y); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: parent.width - self.width;
+        width: Theme.hairline;
+        background: Theme.border;
+    }
+}

@@ -1,0 +1,167 @@
+import { Spinner } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { IconButton, TabButton } from "../components/buttons.slint";
+import { MenuGroup, MenuStrip, PopupMenu } from "../components/menu.slint";
+
+// Nome da conta com um menu suspenso próprio.
+component AccountChip inherits Rectangle {
+    in property <string> display-name;
+    callback activated(id: string);
+
+    min-width: content.preferred-width;
+    background: touch.has-hover ? Theme.hover : transparent;
+
+    content := HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-sm;
+        Icon {
+            commands: Icons.user;
+            size: Theme.icon-sm;
+            color: Theme.accent;
+        }
+        Text {
+            text: root.display-name;
+            color: Theme.text;
+            font-size: Theme.font-md;
+            vertical-alignment: center;
+        }
+        Icon {
+            commands: Icons.chevron-down;
+            size: Theme.icon-sm;
+            color: Theme.text-muted;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupMenu {
+        x: root.width - Theme.menu-width;
+        y: root.height;
+        entries: [
+            { id: "refresh", label: "Atualizar biblioteca" },
+            { separator: true },
+            { id: "logout", label: "Sair da conta" },
+        ];
+        activated(id) => { root.activated(id); }
+    }
+}
+
+// Topo da janela: barra de menus e, abaixo, as abas principais.
+// Toda escolha sai por `action` com o id do item.
+export component TopBar inherits Rectangle {
+    in property <string> display-name;
+    in property <bool> busy;
+    in property <bool> game-open;
+    in property <bool> game-installed;
+    in property <bool> downloading;
+    in property <bool> installed-only;
+    in property <bool> store-active;
+    callback action(id: string);
+
+    property <[MenuGroup]> menus: [
+        {
+            title: "Launcher",
+            entries: [
+                { id: "refresh", label: "Atualizar biblioteca" },
+                { id: "account", label: "Conta", has-submenu: true },
+                { id: "account-name", parent: "account", label: "Conectado como " + root.display-name, disabled: true },
+                { id: "logout", parent: "account", label: "Sair da conta" },
+                { separator: true },
+                { id: "quit", label: "Fechar o Fast Launcher" },
+            ],
+        },
+        {
+            title: "Exibir",
+            entries: [
+                { id: "home", label: "Início da biblioteca" },
+                { id: "filter", label: "Filtrar jogos", has-submenu: true },
+                { id: "filter-all", parent: "filter", label: "Todos os jogos", checked: !root.installed-only },
+                { id: "filter-installed", parent: "filter", label: "Somente instalados", checked: root.installed-only },
+                { separator: true },
+                { id: "downloads", label: "Download em andamento", disabled: !root.downloading },
+            ],
+        },
+        {
+            title: "Jogos",
+            entries: [
+                { id: "play", label: "Jogar", disabled: !root.game-installed },
+                { id: "folder", label: "Abrir pasta do jogo", disabled: !root.game-installed },
+                { id: "uninstall", label: "Desinstalar…", danger: true, disabled: !root.game-installed },
+                { separator: true },
+                { id: "store", label: "Abrir a loja" },
+            ],
+        },
+        {
+            title: "Ajuda",
+            entries: [
+                { id: "about", label: "Sobre o Fast Launcher" },
+            ],
+        },
+    ];
+
+    height: Theme.menu-bar-height + Theme.nav-bar-height;
+    background: Theme.surface;
+
+    VerticalLayout {
+        Rectangle {
+            height: Theme.menu-bar-height;
+            background: Theme.base;
+            HorizontalLayout {
+                padding-left: Theme.space-sm;
+                spacing: Theme.space-sm;
+                MenuStrip {
+                    menus: root.menus;
+                    activated(id) => { root.action(id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.busy: VerticalLayout {
+                    alignment: center;
+                    Spinner {
+                        width: Theme.spinner-size;
+                        height: Theme.spinner-size;
+                        indeterminate: true;
+                    }
+                }
+                AccountChip {
+                    display-name: root.display-name;
+                    activated(id) => { root.action(id); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: Theme.nav-bar-height;
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-lg;
+            spacing: Theme.space-sm;
+            IconButton {
+                icon: Icons.chevron-left;
+                enabled: root.game-open || root.store-active;
+                clicked => { root.action("home"); }
+            }
+            TabButton {
+                text: "LOJA";
+                active: root.store-active;
+                clicked => { root.action("store"); }
+            }
+            TabButton {
+                text: "BIBLIOTECA";
+                active: !root.store-active;
+                clicked => { root.action("home"); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: "FAST LAUNCHER";
+                color: Theme.text-dim;
+                font-size: Theme.font-sm;
+                font-weight: Theme.weight-bold;
+                letter-spacing: Theme.label-tracking;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

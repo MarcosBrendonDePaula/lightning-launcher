@@ -1,0 +1,69 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { ContextTouchArea } from "context-touch-area.slint";
+
+// Linha da lista lateral: miniatura da capa e título.
+export component GameRow inherits Rectangle {
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> installed;
+    in property <bool> selected;
+    in property <bool> downloading;
+    callback clicked();
+    callback double-clicked();
+    callback context-requested(x: length, y: length);
+
+    height: Theme.row-height;
+    background: root.selected ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.fast; }
+
+    Rectangle {
+        x: 0;
+        width: Theme.selection-bar;
+        background: root.selected ? Theme.accent : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.row-cover-width;
+                height: Theme.row-cover-height;
+                border-radius: Theme.radius-sm;
+                background: Theme.raised;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.icon;
+                    image-fit: cover;
+                }
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            color: root.selected ? Theme.text : root.installed ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-md;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.downloading: Icon {
+            commands: Icons.download;
+            size: Theme.icon-sm;
+            color: Theme.accent;
+        }
+    }
+
+    touch := ContextTouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => { root.double-clicked(); }
+        context-requested(x, y) => { root.context-requested(x, y); }
+    }
+}

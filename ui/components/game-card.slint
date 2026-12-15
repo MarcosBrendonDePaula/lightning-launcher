@@ -1,0 +1,68 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { ContextTouchArea } from "context-touch-area.slint";
+
+// Capa vertical da grade do Início.
+export component GameCard inherits Rectangle {
+    in property <string> title;
+    in property <image> cover;
+    in property <bool> installed;
+    callback clicked();
+    callback context-requested(x: length, y: length);
+
+    property <bool> has-cover: root.cover.width > 0;
+
+    Rectangle {
+        y: touch.has-hover ? -Theme.card-lift : 0;
+        width: root.width;
+        height: root.height;
+        border-radius: Theme.radius-md;
+        background: Theme.raised;
+        clip: true;
+        animate y { duration: Theme.normal; easing: ease-out; }
+
+        // Sem capa baixada, o título ocupa o lugar dela.
+        if !root.has-cover: Text {
+            width: parent.width - 2 * Theme.space-md;
+            text: root.title;
+            color: Theme.text-muted;
+            font-size: Theme.font-md;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.cover;
+            image-fit: ImageFit.cover;
+        }
+
+        if root.installed: Rectangle {
+            x: parent.width - self.width - Theme.space-sm;
+            y: Theme.space-sm;
+            width: Theme.badge-size;
+            height: Theme.badge-size;
+            border-radius: self.width / 2;
+            background: Theme.play;
+            Icon {
+                commands: Icons.check;
+                size: Theme.icon-sm;
+                color: Theme.text-on-accent;
+            }
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: Theme.outline;
+            border-color: touch.has-hover ? Theme.accent : transparent;
+            animate border-color { duration: Theme.fast; }
+        }
+    }
+
+    touch := ContextTouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        context-requested(x, y) => { root.context-requested(x, y); }
+    }
+}

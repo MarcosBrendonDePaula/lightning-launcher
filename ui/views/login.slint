@@ -1,0 +1,74 @@
+import { Theme } from "../theme.slint";
+import { BigButton } from "../components/buttons.slint";
+import { TextField } from "../components/text-field.slint";
+
+export component LoginView inherits Rectangle {
+    in property <string> status;
+    in property <bool> busy;
+    callback open-login();
+    callback submit-code(code: string);
+
+    function submit() {
+        root.submit-code(code.text);
+        code.text = "";
+    }
+
+    background: Theme.base;
+
+    Rectangle {
+        width: Theme.login-card-width;
+        height: form.preferred-height;
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        border-width: Theme.hairline;
+        border-color: Theme.border;
+
+        form := VerticalLayout {
+            padding: Theme.space-xxl;
+            spacing: Theme.space-md;
+
+            Text {
+                text: "Fast Launcher";
+                color: Theme.text;
+                font-size: Theme.font-hero;
+                font-weight: Theme.weight-bold;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Entre com sua conta Epic";
+                color: Theme.text-muted;
+                font-size: Theme.font-lg;
+                horizontal-alignment: center;
+            }
+            Rectangle { height: Theme.space-sm; }
+            BigButton {
+                text: "Abrir login no navegador";
+                clicked => { root.open-login(); }
+            }
+            Text {
+                text: "Depois cole aqui o texto que a página mostrar";
+                color: Theme.text-muted;
+                font-size: Theme.font-sm;
+                horizontal-alignment: center;
+            }
+            code := TextField {
+                placeholder: "authorizationCode";
+                input-type: InputType.password;
+                accepted => { root.submit(); }
+            }
+            BigButton {
+                text: "Entrar";
+                base: Theme.play;
+                enabled: code.text != "" && !root.busy;
+                clicked => { root.submit(); }
+            }
+            Text {
+                text: root.status;
+                color: Theme.text-muted;
+                font-size: Theme.font-sm;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

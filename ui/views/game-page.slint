@@ -1,0 +1,230 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { GameDetails, InfoItem } from "../models.slint";
+import { BigButton, GhostButton, IconButton, TabButton } from "../components/buttons.slint";
+import { PopupMenu } from "../components/menu.slint";
+import { ProgressBar } from "../components/progress-bar.slint";
+import { Caption, LabeledValue } from "../components/text.slint";
+import { TextField } from "../components/text-field.slint";
+
+// Banner largo com o título sobre um degradê.
+component HeroBanner inherits Rectangle {
+    in property <string> title;
+    in property <image> source;
+
+    background: Theme.raised;
+    clip: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.base.transparentize(100%) 30%, Theme.base 100%);
+    }
+
+    Text {
+        x: Theme.space-xxl;
+        y: parent.height - self.height - Theme.space-lg;
+        width: parent.width - 2 * Theme.space-xxl;
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.font-hero;
+        font-weight: Theme.weight-bold;
+        overflow: elide;
+    }
+}
+
+// Andamento da instalação com o botão de cancelar.
+component InstallProgress {
+    in property <string> phase;
+    in property <float> progress;
+    in property <string> progress-text;
+    callback cancel();
+
+    HorizontalLayout {
+        spacing: Theme.space-xl;
+        VerticalLayout {
+            width: Theme.page-progress-width;
+            alignment: center;
+            spacing: Theme.space-sm;
+            Text {
+                text: root.phase;
+                color: Theme.text;
+                font-size: Theme.font-md;
+            }
+            ProgressBar { progress: root.progress; }
+            Caption { text: root.progress-text; }
+        }
+        GhostButton {
+            text: "Cancelar";
+            clicked => { root.cancel(); }
+        }
+    }
+}
+
+// Página do jogo: banner, barra de ação e abas de informação.
+export component GamePage inherits Rectangle {
+    in property <GameDetails> game;
+    in property <[InfoItem]> stats;
+    in property <[InfoItem]> details;
+    in property <bool> can-install;
+    in property <float> progress;
+    in property <string> progress-text;
+    in property <string> phase;
+    in-out property <string> install-dir;
+    callback play();
+    callback install();
+    callback cancel();
+    callback open-folder();
+    callback uninstall();
+
+    property <bool> idle-installed: root.game.installed && !root.game.installing;
+    property <bool> idle-missing: !root.game.installed && !root.game.installing;
+    property <bool> showing-details;
+
+    background: Theme.base;
+
+    VerticalLayout {
+        HeroBanner {
+            height: min(root.width * Theme.hero-aspect, Theme.hero-max-height);
+            title: root.game.title;
+            source: root.game.hero;
+        }
+
+        Rectangle {
+            height: Theme.action-bar-height;
+            background: Theme.surface;
+
+            HorizontalLayout {
+                padding-left: Theme.space-xxl;
+                padding-right: Theme.space-xl;
+                spacing: Theme.space-xl;
+
+                if root.game.installing: InstallProgress {
+                    phase: root.phase;
+                    progress: root.progress;
+                    progress-text: root.progress-text;
+                    cancel => { root.cancel(); }
+                }
+                if root.idle-installed: BigButton {
+                    text: "JOGAR";
+                    icon: Icons.play;
+                    base: Theme.play;
+                    clicked => { root.play(); }
+                }
+                if root.idle-missing: BigButton {
+                    text: "INSTALAR";
+                    enabled: root.can-install;
+                    clicked => { root.install(); }
+                }
+                if !root.game.installing: HorizontalLayout {
+                    spacing: Theme.space-xxl;
+                    for item in root.stats: LabeledValue {
+                        label: item.label;
+                        value: item.value;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.idle-installed: IconButton {
+                    icon: Icons.gear;
+                    clicked => { manage-menu.show(); }
+                }
+            }
+
+            manage-menu := PopupMenu {
+                x: parent.width - Theme.menu-width - Theme.space-xl;
+                y: parent.height - Theme.space-lg;
+                entries: [
+                    { id: "folder", label: "Abrir pasta do jogo" },
+                    { separator: true },
+                    { id: "uninstall", label: "Desinstalar…", danger: true },
+                ];
+                activated(id) => {
+                    if id == "folder" {
+                        root.open-folder();
+                    } else if id == "uninstall" {
+                        root.uninstall();
+                    }
+                }
+            }
+        }
+
+        if root.idle-missing: HorizontalLayout {
+            padding-left: Theme.space-xxl;
+            padding-right: Theme.space-xl;
+            padding-top: Theme.space-md;
+            spacing: Theme.space-md;
+            alignment: start;
+            Caption {
+                text: root.can-install ? "PASTA DE INSTALAÇÃO" : "AGUARDE A INSTALAÇÃO ATUAL TERMINAR";
+                vertical-alignment: center;
+            }
+            if root.can-install: TextField {
+                width: Theme.install-dir-width;
+                text <=> root.install-dir;
+            }
+        }
+
+        HorizontalLayout {
+            height: Theme.sub-tabs-height;
+            padding-left: Theme.space-lg;
+            alignment: start;
+            TabButton {
+                text: "SOBRE";
+                font-size: Theme.font-sm;
+                active: !root.showing-details;
+                clicked => { root.showing-details = false; }
+            }
+            TabButton {
+                text: "DETALHES";
+                font-size: Theme.font-sm;
+                active: root.showing-details;
+                clicked => { root.showing-details = true; }
+            }
+        }
+
+        Rectangle {
+            height: Theme.hairline;
+            background: Theme.border;
+        }
+
+        if !root.showing-details: ScrollView {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: about.preferred-height + 2 * Theme.space-xl;
+            about := Text {
+                x: Theme.space-xxl;
+                y: Theme.space-xl;
+                width: parent.width - 2 * Theme.space-xxl;
+                text: root.game.description == "" ? "Sem descrição." : root.game.description;
+                color: Theme.text-muted;
+                font-size: Theme.font-lg;
+                wrap: word-wrap;
+            }
+        }
+
+        // Altura mínima zero: em janelas baixas os detalhes são cortados em vez de
+        // empurrar a barra inferior para fora da janela.
+        if root.showing-details: Rectangle {
+            vertical-stretch: 1;
+            min-height: 0;
+            clip: true;
+            VerticalLayout {
+                alignment: start;
+                padding-left: Theme.space-xxl;
+                padding-right: Theme.space-xxl;
+                padding-top: Theme.space-xl;
+                spacing: Theme.space-lg;
+                for item in root.details: LabeledValue {
+                    label: item.label;
+                    value: item.value;
+                }
+            }
+        }
+    }
+}
