@@ -92,6 +92,17 @@ export component Sidebar inherits Rectangle {
                 for chip in [
                     { id: "", label: "Todos" },
                     { id: "installed", label: "Instalados" },
+                ]: FilterChip {
+                    text: chip.label;
+                    active: root.view == chip.id;
+                    clicked => { root.view-changed(chip.id); }
+                }
+            }
+            // Segunda linha: na largura mínima da lateral, quatro chips não cabem numa só.
+            if root.show-filters: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-sm;
+                for chip in [
                     { id: "favorites", label: "Favoritos" },
                     { id: "hidden", label: "Ocultos" },
                 ]: FilterChip {

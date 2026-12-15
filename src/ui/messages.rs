@@ -204,7 +204,7 @@ fn handle(st: &mut State, msg: Msg) {
 
 /// Laço leve: a cada intervalo aplica as mensagens pendentes e atualiza a tela.
 /// O timer devolvido precisa continuar vivo enquanto a janela existir.
-pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, started: Instant) -> Timer {
+pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, started: Instant, mut overlay: Option<super::overlay::Overlay>) -> Timer {
     let timer = Timer::default();
     let weak = ui.as_weak();
     let mut first_tick = true;
@@ -220,6 +220,14 @@ pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, sta
         }
         let mut st = st.borrow_mut();
         let mut changed = false;
+        // Overlay: Shift+F3 (ou o X dele) abre e fecha.
+        if let Some(ov) = overlay.as_mut() {
+            if ov.hotkey_pressed() || std::mem::take(&mut st.overlay_toggle) {
+                ov.toggle();
+                changed = true;
+            }
+            ov.sync(&st);
+        }
         // Cliques no ícone da bandeja.
         let actions = st.tray.as_ref().map(|t| t.poll()).unwrap_or_default();
         for action in actions {

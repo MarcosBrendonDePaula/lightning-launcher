@@ -22,6 +22,7 @@ tauri-winrt-notification = "0.7"
 fs2 = "0.4"
 sha1 = "0.10"
 tray-icon = "0.27"
+global-hotkey = "0.7"
 rfd = "0.15"
 
 [profile.release]

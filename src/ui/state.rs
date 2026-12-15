@@ -121,6 +121,8 @@ pub struct State {
     pub tray: Option<super::tray::Tray>,
     /// Mostrar a janela de novo (veio da bandeja) no próximo ciclo.
     pub show_window: bool,
+    /// Pedido para abrir/fechar o overlay (botão fechar dele ou atalho).
+    pub overlay_toggle: bool,
     /// Contas vinculadas (plataforma, nome), carregadas ao abrir a página Conta.
     pub linked: Vec<(String, String)>,
     pub linked_model: Rc<VecModel<slint::SharedString>>,
@@ -174,6 +176,7 @@ impl State {
             offline: false,
             tray: None,
             show_window: false,
+            overlay_toggle: false,
             linked: Vec::new(),
             linked_model: Default::default(),
             collections_model: Default::default(),

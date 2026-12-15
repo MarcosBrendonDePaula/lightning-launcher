@@ -1,0 +1,74 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { ChatLine, FriendItem } from "../models.slint";
+import { FriendsPanel } from "friends-panel.slint";
+
+// Overlay: janela sempre por cima do jogo (Shift+F3), com amigos, grupos e chat.
+// Não entra no processo do jogo; funciona com jogos em janela ou tela cheia sem borda.
+export component OverlayWindow inherits Window {
+    in property <[FriendItem]> friends;
+    in property <[FriendItem]> groups;
+    in property <[FriendItem]> requests;
+    in property <int> online-count;
+    in property <bool> connected;
+    in property <string> status;
+    in property <bool> chat-open;
+    in property <FriendItem> chat-friend;
+    in property <[ChatLine]> chat-lines;
+    in property <string> hotkey-hint: "Shift+F3";
+    callback open-chat(id: string);
+    callback close-chat();
+    callback send-chat(text: string);
+    callback answer-request(id: string, accept: bool);
+    callback close-overlay();
+
+    title: "Lightning — overlay";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.base;
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.font-md;
+
+    VerticalLayout {
+        Rectangle {
+            height: Theme.menu-bar-height;
+            background: Theme.chrome;
+            HorizontalLayout {
+                padding-left: Theme.space-lg;
+                padding-right: Theme.space-sm;
+                spacing: Theme.space-sm;
+                Icon { commands: Icons.bolt; filled: true; color: Theme.accent; }
+                Text {
+                    text: "Lightning  ·  " + root.hotkey-hint + " para fechar";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-sm;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: Theme.window-button-width;
+                    background: close.has-hover ? Theme.window-close-hover : transparent;
+                    Icon { commands: Icons.close; size: Theme.icon-sm; color: Theme.text-muted; }
+                    close := TouchArea { clicked => { root.close-overlay(); } }
+                }
+            }
+        }
+        FriendsPanel {
+            vertical-stretch: 1;
+            friends: root.friends;
+            groups: root.groups;
+            requests: root.requests;
+            online-count: root.online-count;
+            connected: root.connected;
+            status: root.status;
+            chat-open: root.chat-open;
+            chat-friend: root.chat-friend;
+            chat-lines: root.chat-lines;
+            open-chat(id) => { root.open-chat(id); }
+            close-chat => { root.close-chat(); }
+            send-chat(text) => { root.send-chat(text); }
+            answer-request(id, accept) => { root.answer-request(id, accept); }
+            close => { root.close-overlay(); }
+        }
+    }
+}

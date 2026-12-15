@@ -9,6 +9,7 @@ mod libraries;
 mod login_web;
 mod messages;
 mod notices;
+mod overlay;
 mod recent;
 mod social;
 mod storefront;
@@ -56,7 +57,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     state.borrow_mut().tray = tray::Tray::create();
     callbacks::wire(&ui, &state);
     let has_tray = state.borrow().tray.is_some();
-    let _pump = messages::start_pump(&ui, state, rx, started);
+    let overlay = overlay::Overlay::create(&state);
+    let _pump = messages::start_pump(&ui, state, rx, started, overlay);
     // "--minimized" (iniciar com o Windows): só o ícone na bandeja, sem abrir a janela.
     if !std::env::args().any(|a| a == "--minimized") || !has_tray {
         ui.show()?;
