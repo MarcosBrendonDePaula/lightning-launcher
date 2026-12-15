@@ -21,6 +21,8 @@ export component OverlayWindow inherits Window {
     callback send-chat(text: string);
     callback answer-request(id: string, accept: bool);
     callback close-overlay();
+    callback invite();
+    callback join(app: string);
 
     title: "Lightning — overlay";
     no-frame: true;
@@ -69,6 +71,8 @@ export component OverlayWindow inherits Window {
             send-chat(text) => { root.send-chat(text); }
             answer-request(id, accept) => { root.answer-request(id, accept); }
             close => { root.close-overlay(); }
+            invite => { root.invite(); }
+            join(app) => { root.join(app); }
         }
     }
 }

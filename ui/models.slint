@@ -52,6 +52,9 @@ export struct FriendItem {
 export struct ChatLine {
     mine: bool,
     text: string,
+    // Convite para jogar: o jogo (appName) e o nome; vazio numa mensagem comum.
+    invite-app: string,
+    invite-title: string,
 }
 
 // Jogo na loja nativa. `badge` traz a data da promoção grátis; `discount` é em %.

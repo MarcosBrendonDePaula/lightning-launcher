@@ -10,6 +10,18 @@ use std::sync::mpsc::Sender;
 
 /// Quantas mensagens de cada conversa ficam em memória.
 const HISTORY_LIMIT: usize = 200;
+/// Marca de convite dentro da mensagem; quem não usa o Lightning vê só o texto.
+const INVITE_TAG: &str = "lightning-invite:";
+
+/// Separa o convite (se houver) do texto da mensagem: (texto visível, appName).
+fn split_invite(text: &str) -> (String, Option<String>) {
+    let Some(start) = text.find(&format!("({INVITE_TAG}")) else { return (text.to_string(), None) };
+    let rest = &text[start + 1 + INVITE_TAG.len()..];
+    let Some(end) = rest.find(')') else { return (text.to_string(), None) };
+    let app = rest[..end].to_string();
+    let visible = format!("{}{}", &text[..start], &rest[end + 1..]).trim().to_string();
+    (visible, (!app.is_empty()).then_some(app))
+}
 
 #[derive(Default)]
 pub struct SocialModels {
@@ -127,6 +139,33 @@ fn set_if_changed<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec
 }
 
 impl State {
+    /// Linha do chat, já reconhecendo convites para jogar.
+    fn chat_line(&self, mine: bool, text: &str) -> ChatLine {
+        let (visible, app) = split_invite(text);
+        let title = app.as_deref().and_then(|a| self.game(a)).map(|g| g.title.clone()).unwrap_or_default();
+        ChatLine { mine, text: visible.into(), invite_app: app.unwrap_or_default().into(), invite_title: title.into() }
+    }
+
+    /// Convida quem está na conversa aberta para o jogo aberto (ou o último jogado).
+    pub fn send_invite(&mut self) {
+        let app = self.selected.clone().or_else(|| self.last_played.most_recent(1).first().map(|a| a.to_string()));
+        let Some(game) = app.and_then(|a| self.game(&a).cloned()) else {
+            self.social.status = "Abra a página de um jogo (ou jogue um) para convidar.".into();
+            return;
+        };
+        let text = format!("🎮 Bora jogar {}? ({INVITE_TAG}{})", game.title, game.app_name);
+        self.send_chat(&text);
+    }
+
+    /// "Jogar junto" num convite: abre o jogo se estiver instalado, senão a página dele.
+    pub fn join_invite(&mut self, app: &str) {
+        if self.installed.contains_key(app) {
+            self.play(app);
+        } else {
+            self.open_game(app);
+        }
+    }
+
     /// Nova lista de amigos: avisa dos pedidos recebidos que ainda não estavam lá.
     pub fn friends_loaded(&mut self, list: social::FriendList) {
         if self.social.list_loaded {
@@ -240,7 +279,7 @@ impl State {
     pub fn apply_history(&mut self, id: String, history: Result<Vec<(bool, String)>, String>) {
         match history {
             Ok(lines) => {
-                let mut lines: Vec<ChatLine> = lines.into_iter().map(|(mine, text)| ChatLine { mine, text: text.into() }).collect();
+                let mut lines: Vec<ChatLine> = lines.into_iter().map(|(mine, text)| self.chat_line(mine, &text)).collect();
                 if lines.len() > HISTORY_LIMIT {
                     lines.drain(..lines.len() - HISTORY_LIMIT);
                 }
@@ -267,7 +306,8 @@ impl State {
             return;
         }
         let _ = xmpp.send(Cmd::Send { to: id.clone(), body: text.to_string() });
-        self.social.push_line(&id, ChatLine { mine: true, text: text.into() });
+        let line = self.chat_line(true, text);
+        self.social.push_line(&id, line);
         self.social.rebuild();
     }
 
@@ -344,7 +384,8 @@ impl State {
             Event::Message { from, sender, body } => {
                 let group = from.strip_prefix("g:").map(str::to_string);
                 // Em grupo, a linha mostra quem escreveu.
-                let line = if group.is_some() { format!("{}: {body}", self.social.name_of(&sender)) } else { body.clone() };
+                let shown = split_invite(&body).0;
+                let line = if group.is_some() { format!("{}: {shown}", self.social.name_of(&sender)) } else { shown };
                 let viewing = self.social.panel_open && self.social.open_chat.as_deref() == Some(from.as_str());
                 if !(viewing && self.window_focused) {
                     let title = match &group {
@@ -357,7 +398,8 @@ impl State {
                 if group.as_ref().is_some_and(|gid| !self.social.groups.iter().any(|g| g.id == *gid)) {
                     self.refresh_groups();
                 }
-                self.social.push_line(&from, ChatLine { mine: false, text: line.into() });
+                let line = self.chat_line(false, &line);
+                self.social.push_line(&from, line);
                 if self.social.open_chat.as_deref() != Some(from.as_str()) || !self.social.panel_open {
                     *self.social.unread.entry(from.clone()).or_default() += 1;
                 }
@@ -368,5 +410,17 @@ impl State {
             }
         }
         self.social.rebuild();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_invite_from_text() {
+        let (text, app) = split_invite("🎮 Bora jogar Fortnite? (lightning-invite:Fortnite)");
+        assert_eq!((text.as_str(), app.as_deref()), ("🎮 Bora jogar Fortnite?", Some("Fortnite")));
+        assert_eq!(split_invite("oi tudo bem"), ("oi tudo bem".to_string(), None));
     }
 }

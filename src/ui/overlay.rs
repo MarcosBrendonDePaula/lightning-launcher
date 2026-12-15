@@ -59,6 +59,13 @@ impl Overlay {
             st.dirty = true;
             st.answer_request(&id, accept);
         });
+        window.on_join(on(|st, app| st.join_invite(app)));
+        let st = state.clone();
+        window.on_invite(move || {
+            let mut st = st.borrow_mut();
+            st.dirty = true;
+            st.send_invite();
+        });
         let st = state.clone();
         window.on_close_overlay(move || st.borrow_mut().overlay_toggle = true);
         Some(Self { window, _hotkeys: manager, hotkey_id: hotkey.id(), visible: false })

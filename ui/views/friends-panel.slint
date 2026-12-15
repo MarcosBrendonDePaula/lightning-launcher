@@ -145,6 +145,8 @@ component ChatView inherits VerticalLayout {
     in property <bool> connected;
     callback back();
     callback send(text: string);
+    callback invite();
+    callback join(app: string);
 
     // Cabeçalho com voltar, avatar e presença.
     Rectangle {
@@ -216,11 +218,22 @@ component ChatView inherits VerticalLayout {
                         padding-right: Theme.space-md;
                         padding-top: Theme.space-sm;
                         padding-bottom: Theme.space-sm;
-                        Text {
-                            text: line.text;
-                            wrap: word-wrap;
-                            color: line.mine ? Theme.text-on-accent : Theme.text;
-                            font-size: Theme.font-md;
+                        VerticalLayout {
+                            spacing: Theme.space-sm;
+                            Text {
+                                text: line.text;
+                                wrap: word-wrap;
+                                color: line.mine ? Theme.text-on-accent : Theme.text;
+                                font-size: Theme.font-md;
+                            }
+                            // Convite recebido: botão para entrar no mesmo jogo.
+                            if line.invite-app != "" && !line.mine: Rectangle {
+                                height: Theme.control-height;
+                                border-radius: Theme.radius-sm;
+                                background: join.has-hover ? Theme.accent : Theme.accent-strong;
+                                Text { text: "Jogar junto"; color: Theme.text-on-accent; font-size: Theme.font-sm; font-weight: Theme.weight-medium; }
+                                join := TouchArea { mouse-cursor: pointer; clicked => { root.join(line.invite-app); } }
+                            }
                         }
                     }
                 }
@@ -237,6 +250,12 @@ component ChatView inherits VerticalLayout {
                 root.send(text);
                 self.text = "";
             }
+        }
+        IconButton {
+            label: "Convidar para jogar";
+            icon: Icons.play;
+            enabled: root.connected;
+            clicked => { root.invite(); }
         }
         IconButton { label: "Enviar";
             icon: Icons.send;
@@ -269,6 +288,8 @@ export component FriendsPanel inherits Rectangle {
     callback answer-request(id: string, accept: bool);
     callback add-friend(name: string);
     callback toggle-group-pick(id: string);
+    callback invite();
+    callback join(app: string);
     callback create-group(title: string);
 
     // Montando um grupo novo: clicar num amigo marca em vez de abrir a conversa.
@@ -288,6 +309,8 @@ export component FriendsPanel inherits Rectangle {
         connected: root.connected;
         back => { root.close-chat(); }
         send(text) => { root.send-chat(text); }
+        invite => { root.invite(); }
+        join(app) => { root.join(app); }
     }
 
     if !root.chat-open: VerticalLayout {

@@ -163,6 +163,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
         st.social.rebuild();
     }));
+    ui.on_send_invite(on_state0(st, State::send_invite));
+    ui.on_join_invite(on_state(st, |st, app: slint::SharedString| st.join_invite(&app)));
     ui.on_create_group(on_state(st, |st, title: slint::SharedString| {
         let ids: Vec<String> = st.social.group_picks.drain().collect();
         st.create_group(&title, ids);
