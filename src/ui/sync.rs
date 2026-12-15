@@ -61,6 +61,10 @@ fn sync_store(ui: &AppWindow, st: &State) {
     ui.set_start_with_windows(st.settings.start_with_windows);
     ui.set_close_to_tray(!st.settings.quit_on_close);
     ui.set_self_update(!st.settings.no_self_update);
+    let linked: Vec<SharedString> = st.linked.iter().map(|(k, n)| SharedString::from(format!("{k} · {n}"))).collect();
+    if st.linked_model.iter().ne(linked.iter().cloned()) {
+        st.linked_model.set_vec(linked);
+    }
     ui.set_queue_count(st.downloads.queue.len() as i32);
     ui.set_library_checked(st.libraries.checked.len() as i32);
     ui.set_install_path(SharedString::from(st.install_target().map(|p| p.display().to_string()).unwrap_or_default()));

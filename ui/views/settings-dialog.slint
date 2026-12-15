@@ -347,6 +347,10 @@ export component SettingsDialog inherits Rectangle {
     in property <bool> close-to-tray;
     in property <bool> self-update;
     in property <string> app-version;
+    in property <string> display-name;
+    in property <[string]> linked-accounts;
+    callback open-redeem();
+    callback manage-linked();
     callback dismissed();
     callback toggle-start-with-windows();
     callback toggle-close-to-tray();
@@ -398,6 +402,7 @@ export component SettingsDialog inherits Rectangle {
                     }
                     Rectangle { height: Theme.space-lg; }
                     SideItem { text: "Geral"; icon: Icons.gear; active: root.page == "general"; clicked => { root.page = "general"; } }
+                    SideItem { text: "Conta"; icon: Icons.user; active: root.page == "account"; clicked => { root.page = "account"; } }
                     SideItem { text: "Armazenamento"; icon: Icons.drive; active: root.page == "storage"; clicked => { root.page = "storage"; } }
                     SideItem { text: "Downloads"; icon: Icons.download; active: root.page == "downloads"; clicked => { root.page = "downloads"; } }
                     SideItem { text: "Notificações"; icon: Icons.bell; active: root.page == "notices"; clicked => { root.page = "notices"; } }
@@ -429,6 +434,40 @@ export component SettingsDialog inherits Rectangle {
                         open-folder(i) => { root.open-folder(i); }
                         toggle-game(id) => { root.toggle-game(id); }
                         uninstall-checked => { root.uninstall-checked(); }
+                    }
+                    if root.page == "account": VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-md;
+                        Text { text: "Conta"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+                        Text { text: "Conectado como " + root.display-name; color: Theme.text-muted; font-size: Theme.font-md; }
+                        Text { text: "Contas vinculadas"; color: Theme.text; font-size: Theme.font-lg; font-weight: Theme.weight-medium; }
+                        if root.linked-accounts.length == 0: Text { text: "Nenhuma conta de outra plataforma vinculada."; color: Theme.text-dim; font-size: Theme.font-sm; }
+                        for acc in root.linked-accounts: HorizontalLayout {
+                            spacing: Theme.space-sm;
+                            Icon { commands: Icons.check; size: Theme.icon-sm; color: Theme.accent; }
+                            Text { text: acc; color: Theme.text; font-size: Theme.font-md; vertical-alignment: center; }
+                        }
+                        Text {
+                            text: "Alguns jogos (Ubisoft, EA, Steam) pedem a conta da plataforma vinculada. Vincular exige entrar nela, então é feito no site da Epic.";
+                            color: Theme.text-dim; font-size: Theme.font-sm; wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-sm;
+                            for b[i] in ["Gerenciar contas vinculadas", "Resgatar código"]: Rectangle {
+                                width: btn-text.preferred-width + 2 * Theme.space-lg;
+                                height: Theme.control-height;
+                                border-radius: Theme.radius-sm;
+                                background: btn.has-hover ? Theme.highlighted : Theme.raised;
+                                btn-text := Text { text: b; color: Theme.text; font-size: Theme.font-sm; }
+                                btn := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if i == 0 { root.manage-linked(); } else { root.open-redeem(); }
+                                    }
+                                }
+                            }
+                        }
                     }
                     if root.page == "general": VerticalLayout {
                         alignment: start;

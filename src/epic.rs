@@ -113,6 +113,36 @@ pub fn resume() -> Option<Result<Session, String>> {
     ]))
 }
 
+/// Contas de outras plataformas vinculadas à conta Epic: (plataforma, nome lá).
+pub fn linked_accounts(s: &Session) -> Result<Vec<(String, String)>, String> {
+    let list: Vec<serde_json::Value> = client()
+        .get(format!("https://account-public-service-prod03.ol.epicgames.com/account/api/public/account/{}/externalAuths", s.account_id))
+        .bearer_auth(&s.access_token)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.json())
+        .map_err(|e| format!("não consegui ler as contas vinculadas: {e}"))?;
+    Ok(list
+        .iter()
+        .map(|a| {
+            let kind = match a["type"].as_str().unwrap_or_default() {
+                "steam" => "Steam",
+                "xbl" => "Xbox",
+                "psn" => "PlayStation",
+                "nintendo" => "Nintendo",
+                "github" => "GitHub",
+                "google" => "Google",
+                "apple" => "Apple",
+                "twitch" => "Twitch",
+                "ubisoft" | "uplay" => "Ubisoft",
+                "ea" | "origin" => "EA",
+                other => other,
+            };
+            (kind.to_string(), a["externalDisplayName"].as_str().unwrap_or("(sem nome)").to_string())
+        })
+        .collect())
+}
+
 /// Sessão gravada no disco, sem renovar (para o modo offline).
 pub fn saved_session() -> Option<Session> {
     serde_json::from_str(&std::fs::read_to_string(data_dir().join("session.json")).ok()?).ok()

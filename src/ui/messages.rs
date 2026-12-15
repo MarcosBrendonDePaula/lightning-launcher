@@ -162,6 +162,8 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::StoreProduct(id, result) => st.store_product_done(id, result),
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
         Msg::Status(text) => st.status = text,
+        Msg::Linked(Ok(list)) => st.linked = list,
+        Msg::Linked(Err(e)) => st.libraries.status = e,
         Msg::SelfUpdate(Ok(Some((tag, url)))) => {
             st.status = format!("Baixando o Lightning {tag}…");
             let tx = st.tx.clone();

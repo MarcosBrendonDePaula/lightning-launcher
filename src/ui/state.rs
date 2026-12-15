@@ -55,6 +55,7 @@ pub enum Msg {
     ChatHistory(String, Result<Vec<(bool, String)>, String>),
     /// Texto para a barra de status, sem mexer no indicador de ocupado.
     Status(String),
+    Linked(Result<Vec<(String, String)>, String>),
     /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
     SelfUpdate(Result<Option<(String, String)>, String>),
     SelfUpdateInstalled(Result<String, String>),
@@ -116,6 +117,9 @@ pub struct State {
     pub tray: Option<super::tray::Tray>,
     /// Mostrar a janela de novo (veio da bandeja) no próximo ciclo.
     pub show_window: bool,
+    /// Contas vinculadas (plataforma, nome), carregadas ao abrir a página Conta.
+    pub linked: Vec<(String, String)>,
+    pub linked_model: Rc<VecModel<slint::SharedString>>,
 }
 
 impl State {
@@ -157,6 +161,8 @@ impl State {
             offline: false,
             tray: None,
             show_window: false,
+            linked: Vec::new(),
+            linked_model: Default::default(),
         }
     }
 

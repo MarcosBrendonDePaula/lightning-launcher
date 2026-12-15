@@ -108,6 +108,7 @@ export component AppWindow inherits Window {
     in property <bool> start-with-windows;
     in property <bool> close-to-tray;
     in property <bool> self-update;
+    in property <[string]> linked-accounts;
 
     // Amigos e chat.
     in property <bool> friends-open;
@@ -165,6 +166,8 @@ export component AppWindow inherits Window {
     callback toggle-start-with-windows();
     callback toggle-close-to-tray();
     callback toggle-self-update();
+    callback open-redeem();
+    callback manage-linked();
     callback update-game(id: string);
     callback toggle-auto-update();
     callback close-downloads();
@@ -248,6 +251,8 @@ export component AppWindow inherits Window {
             root.open-downloads();
         } else if action == "win-drag" || action == "win-min" || action == "win-max" || action == "win-close" {
             root.window-action(action);
+        } else if action == "redeem" {
+            root.open-redeem();
         } else if action == "settings" {
             root.open-libraries();
         } else if action == "notify-online" {
@@ -563,6 +568,10 @@ export component AppWindow inherits Window {
         start-with-windows: root.start-with-windows;
         close-to-tray: root.close-to-tray;
         self-update: root.self-update;
+        display-name: root.display-name;
+        linked-accounts: root.linked-accounts;
+        open-redeem => { root.open-redeem(); }
+        manage-linked => { root.manage-linked(); }
         app-version: root.app-version;
         toggle-start-with-windows => { root.toggle-start-with-windows(); }
         toggle-close-to-tray => { root.toggle-close-to-tray(); }

@@ -95,6 +95,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         super::tray::set_start_with_windows(st.settings.start_with_windows);
         st.settings.save();
     }));
+    ui.on_open_redeem(on_state0(st, |st| {
+        st.libraries.dialog_open = false;
+        st.open_redeem();
+    }));
+    ui.on_manage_linked(|| {
+        let _ = open::that("https://www.epicgames.com/account/connections");
+    });
     ui.on_toggle_close_to_tray(on_state0(st, |st| {
         st.settings.quit_on_close = !st.settings.quit_on_close;
         st.settings.save();
