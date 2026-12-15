@@ -92,9 +92,12 @@ export component GamePage inherits Rectangle {
     in property <string> achievements-summary;
     in property <string> cloud-text;
     in property <bool> cloud-restorable;
+    in property <bool> cloud-uploadable;
     callback restore-cloud();
+    callback upload-cloud();
 
     property <bool> confirm-restore;
+    property <bool> confirm-upload;
     callback install-dlc(id: string);
     callback set-launch-args(args: string);
 
@@ -300,6 +303,39 @@ export component GamePage inherits Rectangle {
                     spacing: Theme.space-sm;
                     Caption { text: "SAVES NA NUVEM"; }
                     Text { text: root.cloud-text; color: Theme.text; font-size: Theme.font-sm; wrap: word-wrap; }
+                    if root.cloud-uploadable: HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.space-md;
+                        Rectangle {
+                            width: upload-text.preferred-width + 2 * Theme.space-lg;
+                            height: Theme.control-height;
+                            border-radius: Theme.radius-sm;
+                            background: root.confirm-upload ? Theme.accent-strong : upload.has-hover ? Theme.highlighted : Theme.raised;
+                            upload-text := Text {
+                                text: root.confirm-upload ? "Confirmar envio" : "Enviar saves para a nuvem";
+                                color: Theme.text;
+                                font-size: Theme.font-sm;
+                            }
+                            upload := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if root.confirm-upload {
+                                        root.upload-cloud();
+                                        root.confirm-upload = false;
+                                    } else {
+                                        root.confirm-upload = true;
+                                    }
+                                }
+                            }
+                        }
+                        if root.confirm-upload: Text {
+                            text: "Vira o save mais novo da nuvem; os anteriores continuam guardados lá.";
+                            color: Theme.text-dim;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
                     if root.cloud-restorable: HorizontalLayout {
                         alignment: start;
                         spacing: Theme.space-md;

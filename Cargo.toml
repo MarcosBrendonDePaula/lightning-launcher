@@ -11,6 +11,7 @@ serde_json = "1"
 open = "5"
 dirs = "5"
 flate2 = "1"
+crc32fast = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 wry = "0.58.2"
 tungstenite = { version = "0.26", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }

@@ -1,6 +1,7 @@
 //! Leitor do manifesto binário de builds da Epic (formato documentado pelo projeto Legendary).
 
 use flate2::read::ZlibDecoder;
+use std::collections::HashMap;
 use std::io::Read;
 
 const MANIFEST_MAGIC: u32 = 0x44BEC00C;
@@ -45,7 +46,7 @@ impl FileEntry {
     }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct ChunkPart {
     pub guid: Guid,
     pub offset: u32,
@@ -348,5 +349,212 @@ pub fn decode_chunk(raw: &[u8]) -> Result<Vec<u8>, String> {
         inflate(data)
     } else {
         Ok(data.to_vec())
+    }
+}
+
+// ---------- Escrita (para enviar saves à nuvem) ----------
+//
+// O inverso do leitor acima, no mesmo formato do Legendary: pedaços v3 comprimidos com
+// zlib e manifesto binário com metadados, lista de pedaços, de arquivos e campos extras.
+
+/// Tamanho de cada pedaço (a "janela").
+pub const CHUNK_WINDOW: usize = 1024 * 1024;
+
+/// Tabela do hash "rolling" da Epic (polinômio 0xC96C5795D7870F42).
+fn rolling_table() -> [u64; 256] {
+    let mut t = [0u64; 256];
+    for (i, slot) in t.iter_mut().enumerate() {
+        let mut v = i as u64;
+        for _ in 0..8 {
+            v = if v & 1 != 0 { (v >> 1) ^ 0xC96C5795D7870F42 } else { v >> 1 };
+        }
+        *slot = v;
+    }
+    t
+}
+
+pub fn rolling_hash(data: &[u8]) -> u64 {
+    let t = rolling_table();
+    data.iter().fold(0u64, |h, b| h.rotate_left(1) ^ t[*b as usize])
+}
+
+/// Grupo do pedaço (pasta 00–99 no CDN), igual ao do Legendary: crc32 do GUID % 100.
+pub fn chunk_group(guid: &Guid) -> u8 {
+    let mut bytes = Vec::with_capacity(16);
+    for part in guid {
+        bytes.extend_from_slice(&part.to_le_bytes());
+    }
+    (crc32fast::hash(&bytes) % 100) as u8
+}
+
+/// Arquivo .chunk pronto para enviar e os dados que ele carrega.
+pub fn encode_chunk(guid: Guid, data: &[u8]) -> Result<(Vec<u8>, u64, [u8; 20]), String> {
+    use flate2::write::ZlibEncoder;
+    use sha1::{Digest, Sha1};
+    use std::io::Write;
+    let hash = rolling_hash(data);
+    let sha: [u8; 20] = Sha1::digest(data).into();
+    let mut z = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(data).map_err(|e| e.to_string())?;
+    let compressed = z.finish().map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(66 + compressed.len());
+    out.extend_from_slice(&CHUNK_MAGIC.to_le_bytes());
+    out.extend_from_slice(&3u32.to_le_bytes()); // versão do cabeçalho
+    out.extend_from_slice(&66u32.to_le_bytes()); // tamanho do cabeçalho
+    out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    for part in guid {
+        out.extend_from_slice(&part.to_le_bytes());
+    }
+    out.extend_from_slice(&hash.to_le_bytes());
+    out.push(1); // comprimido
+    out.extend_from_slice(&sha);
+    out.push(3); // tipo de hash: rolling + sha1
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&compressed);
+    Ok((out, hash, sha))
+}
+
+fn put_fstring(out: &mut Vec<u8>, s: &str) {
+    if s.is_empty() {
+        out.extend_from_slice(&0i32.to_le_bytes());
+    } else {
+        out.extend_from_slice(&((s.len() + 1) as i32).to_le_bytes());
+        out.extend_from_slice(s.as_bytes());
+        out.push(0);
+    }
+}
+
+/// Seção com o tamanho (u32) na frente, como o leitor espera.
+fn section(body: Vec<u8>) -> Vec<u8> {
+    let mut out = ((body.len() + 4) as u32).to_le_bytes().to_vec();
+    out.extend(body);
+    out
+}
+
+/// Manifesto binário (comprimido) para os arquivos e pedaços dados.
+pub fn write_manifest(m: &Manifest, chunk_sha: &HashMap<Guid, [u8; 20]>) -> Result<Vec<u8>, String> {
+    use flate2::write::ZlibEncoder;
+    use sha1::{Digest, Sha1};
+    use std::io::Write;
+    let mut meta = Vec::new();
+    meta.push(0u8); // versão dos metadados
+    meta.extend_from_slice(&m.feature_level.to_le_bytes());
+    meta.push(0); // is_file_data
+    meta.extend_from_slice(&0u32.to_le_bytes()); // app id
+    for s in [&m.app_name, &m.build_version, &m.launch_exe, &m.launch_command] {
+        put_fstring(&mut meta, s);
+    }
+    meta.extend_from_slice(&0u32.to_le_bytes()); // prereq ids
+    for s in [&m.prereq_name, &m.prereq_path, &m.prereq_args] {
+        put_fstring(&mut meta, s);
+    }
+
+    let mut cdl = vec![0u8];
+    cdl.extend_from_slice(&(m.chunks.len() as u32).to_le_bytes());
+    for c in &m.chunks {
+        for part in c.guid {
+            cdl.extend_from_slice(&part.to_le_bytes());
+        }
+    }
+    for c in &m.chunks {
+        cdl.extend_from_slice(&c.hash.to_le_bytes());
+    }
+    for c in &m.chunks {
+        cdl.extend_from_slice(chunk_sha.get(&c.guid).unwrap_or(&[0u8; 20]));
+    }
+    for c in &m.chunks {
+        cdl.push(c.group);
+    }
+    for c in &m.chunks {
+        cdl.extend_from_slice(&c.window_size.to_le_bytes());
+    }
+    for c in &m.chunks {
+        cdl.extend_from_slice(&(c.file_size as u64).to_le_bytes());
+    }
+
+    let mut fml = vec![0u8];
+    fml.extend_from_slice(&(m.files.len() as u32).to_le_bytes());
+    for f in &m.files {
+        put_fstring(&mut fml, &f.name);
+    }
+    for _ in &m.files {
+        put_fstring(&mut fml, ""); // symlink
+    }
+    for f in &m.files {
+        fml.extend_from_slice(&f.sha1);
+    }
+    fml.extend(std::iter::repeat_n(0u8, m.files.len())); // flags
+    for _ in &m.files {
+        fml.extend_from_slice(&0u32.to_le_bytes()); // install tags
+    }
+    for f in &m.files {
+        fml.extend_from_slice(&(f.parts.len() as u32).to_le_bytes());
+        for p in &f.parts {
+            fml.extend_from_slice(&28u32.to_le_bytes());
+            for part in p.guid {
+                fml.extend_from_slice(&part.to_le_bytes());
+            }
+            fml.extend_from_slice(&p.offset.to_le_bytes());
+            fml.extend_from_slice(&p.size.to_le_bytes());
+        }
+    }
+
+    let mut body = section(meta);
+    body.extend(section(cdl));
+    body.extend(section(fml));
+    body.extend(section(vec![0u8, 0, 0, 0, 0])); // campos extras: versão 0, nenhum
+
+    let sha: [u8; 20] = Sha1::digest(&body).into();
+    let mut z = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(&body).map_err(|e| e.to_string())?;
+    let compressed = z.finish().map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(41 + compressed.len());
+    out.extend_from_slice(&MANIFEST_MAGIC.to_le_bytes());
+    out.extend_from_slice(&41u32.to_le_bytes());
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    out.extend_from_slice(&sha);
+    out.push(1); // comprimido
+    out.extend_from_slice(&0u32.to_le_bytes()); // versão
+    out.extend(compressed);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+
+    #[test]
+    fn chunk_roundtrip() {
+        let data: Vec<u8> = (0..5000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let (file, hash, _) = encode_chunk([1, 2, 3, 4], &data).unwrap();
+        assert_eq!(decode_chunk(&file).unwrap(), data);
+        assert_eq!(hash, rolling_hash(&data));
+        assert!(chunk_group(&[1, 2, 3, 4]) < 100);
+    }
+
+    #[test]
+    fn manifest_roundtrip() {
+        let guid = [9, 8, 7, 6];
+        let m = Manifest {
+            feature_level: 18,
+            app_name: "Jogo".into(),
+            build_version: "1".into(),
+            launch_exe: String::new(),
+            launch_command: String::new(),
+            prereq_name: String::new(),
+            prereq_path: String::new(),
+            prereq_args: String::new(),
+            chunks: vec![ChunkInfo { guid, hash: 42, group: chunk_group(&guid), window_size: CHUNK_WINDOW as u32, file_size: 123 }],
+            files: vec![FileEntry { name: "Saves/slot1.sav".into(), sha1: [5; 20], parts: vec![ChunkPart { guid, offset: 0, size: 10 }] }],
+        };
+        let raw = write_manifest(&m, &HashMap::new()).unwrap();
+        let back = parse(&raw).unwrap();
+        assert_eq!((back.app_name.as_str(), back.feature_level, back.build_version.as_str()), ("Jogo", 18, "1"));
+        assert_eq!(back.files[0].name, "Saves/slot1.sav");
+        assert_eq!(back.files[0].sha1, [5; 20]);
+        assert_eq!(back.files[0].parts, m.files[0].parts);
+        assert_eq!((back.chunks[0].hash, back.chunks[0].file_size, back.chunks[0].group), (42, 123, m.chunks[0].group));
+        assert_eq!(back.chunk_path(&back.chunks[0]), m.chunk_path(&m.chunks[0]));
     }
 }

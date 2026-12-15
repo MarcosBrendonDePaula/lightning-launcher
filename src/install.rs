@@ -681,6 +681,26 @@ mod tests {
         println!("nenhum manifesto JSON entre {seen} jogos");
     }
 
+    /// O hash "rolling" e o SHA-1 que o gerador calcula batem com os de pedaços reais da Epic.
+    /// `cargo test live_rolling_hash -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_rolling_hash_matches_epic() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let g = crate::epic::cached_library().into_iter().find(|g| installed().contains_key(&g.app_name)).expect("nenhum jogo instalado");
+        let (m, bases, _) = fetch_manifest(&s, &g).expect("manifesto");
+        for c in m.chunks.iter().take(3) {
+            let path = m.chunk_path(c);
+            let bytes = bases.iter().find_map(|b| client().get(format!("{b}/{path}")).send().ok()?.error_for_status().ok()?.bytes().ok()).expect("pedaço");
+            let data = manifest::decode_chunk(&bytes).expect("decodificar");
+            let ours = manifest::rolling_hash(&data);
+            println!("{path}: manifesto {:016X}, calculado {:016X}", c.hash, ours);
+            assert_eq!(ours, c.hash);
+            println!("  grupo: manifesto {:02}, calculado {:02}", c.group, manifest::chunk_group(&c.guid));
+            assert_eq!(manifest::chunk_group(&c.guid), c.group);
+        }
+    }
+
     /// Monta uma `.egstore` com um manifesto real da Epic e confere a leitura (não registra nada).
     /// `cargo test live_egstore -- --ignored --nocapture`
     #[test]

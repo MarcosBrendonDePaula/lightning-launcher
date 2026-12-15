@@ -159,10 +159,15 @@ pub struct Info {
     pub folder: Option<PathBuf>,
 }
 
+/// Resumo para a página do jogo. Sem save na nuvem, ainda devolve a pasta local (data
+/// vazia) quando o jogo tem saves, para permitir o primeiro envio.
 pub fn info(s: &Session, g: &Game, install_dir: Option<&Path>) -> Result<Option<Info>, String> {
-    let Some(save) = latest(s, &g.app_name)? else { return Ok(None) };
     let folder = save_folder(s, g, install_dir).unwrap_or(None);
-    Ok(Some(Info { date: pretty_date(&save.date), files: save.file_count(), size: save.size(), folder }))
+    match latest(s, &g.app_name)? {
+        Some(save) => Ok(Some(Info { date: pretty_date(&save.date), files: save.file_count(), size: save.size(), folder })),
+        None if folder.as_ref().is_some_and(|f| f.exists()) => Ok(Some(Info { date: String::new(), files: 0, size: 0, folder })),
+        None => Ok(None),
+    }
 }
 
 /// "2025.08.02-23.09.06" -> "02/08/2025 23:09".
@@ -201,9 +206,160 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+// ---------- Envio ----------
+
+/// Arquivos da pasta (caminho relativo com "/", conteúdo), em ordem estável.
+fn collect_files(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+            let e = e.map_err(|e| e.to_string())?;
+            if e.file_type().map_err(|e| e.to_string())?.is_dir() {
+                stack.push(e.path());
+            } else {
+                let rel = e.path().strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+                out.push((rel, std::fs::read(e.path()).map_err(|e| e.to_string())?));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+fn random_guid() -> manifest::Guid {
+    use rand_core::{OsRng, RngCore};
+    [OsRng.next_u32(), OsRng.next_u32(), OsRng.next_u32(), OsRng.next_u32()]
+}
+
+/// Data atual no formato dos manifestos de save ("2026.12.15-21.30.05", UTC).
+fn manifest_stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}.{m:02}.{d:02}-{:02}.{:02}.{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// Monta pedaços e manifesto para a pasta de saves (sem enviar nada).
+fn build_upload(app: &str, feature_level: u32, files: &[(String, Vec<u8>)]) -> Result<(Manifest, Vec<(String, Vec<u8>)>), String> {
+    use sha1::{Digest, Sha1};
+    let mut chunks = Vec::new();
+    let mut entries = Vec::new();
+    let (mut guid, mut buf) = (random_guid(), Vec::with_capacity(manifest::CHUNK_WINDOW));
+    let mut sealed: Vec<(manifest::Guid, Vec<u8>)> = Vec::new();
+    for (name, data) in files {
+        let mut parts = Vec::new();
+        let mut rest = &data[..];
+        while !rest.is_empty() {
+            let room = manifest::CHUNK_WINDOW - buf.len();
+            let take = room.min(rest.len());
+            parts.push(manifest::ChunkPart { guid, offset: buf.len() as u32, size: take as u32 });
+            buf.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            if buf.len() == manifest::CHUNK_WINDOW {
+                sealed.push((guid, std::mem::take(&mut buf)));
+                guid = random_guid();
+            }
+        }
+        entries.push(manifest::FileEntry { name: name.clone(), sha1: Sha1::digest(data).into(), parts });
+    }
+    if !buf.is_empty() {
+        sealed.push((guid, buf));
+    }
+    let mut uploads = Vec::new();
+    let mut shas = HashMap::new();
+    let mut m = Manifest {
+        feature_level,
+        app_name: app.to_string(),
+        build_version: String::new(),
+        launch_exe: String::new(),
+        launch_command: String::new(),
+        prereq_name: String::new(),
+        prereq_path: String::new(),
+        prereq_args: String::new(),
+        chunks: Vec::new(),
+        files: entries,
+    };
+    for (guid, data) in sealed {
+        let (file, hash, sha) = manifest::encode_chunk(guid, &data)?;
+        let info = manifest::ChunkInfo { guid, hash, group: manifest::chunk_group(&guid), window_size: manifest::CHUNK_WINDOW as u32, file_size: file.len() as i64 };
+        shas.insert(guid, sha);
+        uploads.push((m.chunk_path(&info), file));
+        chunks.push(info);
+    }
+    m.chunks = chunks;
+    let raw = manifest::write_manifest(&m, &shas)?;
+    uploads.push((format!("manifests/{}.manifest", manifest_stamp()), raw));
+    Ok((m, uploads))
+}
+
+/// Envia os saves locais para a nuvem como um save novo (os anteriores continuam lá).
+pub fn upload(s: &Session, g: &Game, install_dir: Option<&Path>) -> Result<String, String> {
+    let folder = save_folder(s, g, install_dir)?.ok_or("o jogo não informa a pasta de saves")?;
+    let files = collect_files(&folder)?;
+    if files.is_empty() {
+        return Err(format!("não há saves em {}", folder.display()));
+    }
+    // Mantém o nível do formato que o jogo já usa na nuvem (ou o atual, 18).
+    let level = latest(s, &g.app_name).ok().flatten().map_or(18, |c| c.manifest.feature_level.max(18));
+    let (_, uploads) = build_upload(&g.app_name, level, &files)?;
+    let names: Vec<&str> = uploads.iter().map(|(n, _)| n.as_str()).collect();
+    let links: Value = client()
+        .post(format!("{BASE}/{}/{}/", s.account_id, g.app_name))
+        .bearer_auth(&s.access_token)
+        .json(&serde_json::json!({ "files": names }))
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.json())
+        .map_err(|e| format!("a nuvem recusou o envio: {e}"))?;
+    // Pedaços primeiro; o manifesto (último da lista) só depois de todos chegarem.
+    for (name, data) in &uploads {
+        let link = links["files"][name.as_str()]["writeLink"].as_str().ok_or_else(|| format!("sem link de escrita para {name}"))?;
+        client()
+            .put(link)
+            .header("Content-Type", "application/octet-stream")
+            .body(data.clone())
+            .send()
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| format!("falha ao enviar {name}: {e}"))?;
+    }
+    Ok(format!("{} arquivo(s) de save enviados para a nuvem", files.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_package_reads_back() {
+        // Um arquivo pequeno e um maior que um pedaço: o manifesto gerado tem que remontar os dois.
+        let big: Vec<u8> = (0..(manifest::CHUNK_WINDOW + 5000)).map(|i| (i % 253) as u8).collect();
+        let files = vec![("a.sav".to_string(), b"ola".to_vec()), ("dir/b.sav".to_string(), big.clone())];
+        let (_, uploads) = build_upload("Jogo", 18, &files).unwrap();
+        let (mname, mraw) = uploads.last().unwrap();
+        assert!(mname.starts_with("manifests/") && mname.ends_with(".manifest"));
+        let m = manifest::parse(mraw).unwrap();
+        let chunks: HashMap<manifest::Guid, Vec<u8>> = uploads[..uploads.len() - 1]
+            .iter()
+            .map(|(path, file)| {
+                let data = manifest::decode_chunk(file).unwrap();
+                let info = m.chunks.iter().find(|c| m.chunk_path(c) == *path).expect("pedaço citado");
+                (info.guid, data)
+            })
+            .collect();
+        for (f, (_, original)) in m.files.iter().zip(&files) {
+            let rebuilt: Vec<u8> = f.parts.iter().flat_map(|p| chunks[&p.guid][p.offset as usize..(p.offset + p.size) as usize].to_vec()).collect();
+            assert_eq!(&rebuilt, original);
+        }
+    }
 
     #[test]
     fn formats_save_date() {

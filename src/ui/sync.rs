@@ -199,10 +199,12 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
     let (cloud_text, cloud_ok) = match st.cloud.get(app.as_str()) {
         Some(Ok(Some(c))) => (
             format!(
-                "Save na nuvem de {}  ·  {} arquivo(s), {}{}",
-                c.date,
-                c.files,
-                format::size(c.size),
+                "{}{}",
+                if c.date.is_empty() {
+                    "Ainda não há save na nuvem para este jogo.".to_string()
+                } else {
+                    format!("Save na nuvem de {}  ·  {} arquivo(s), {}", c.date, c.files, format::size(c.size))
+                },
                 c.folder.as_ref().map_or(String::new(), |f| format!("\nPasta: {}", f.display()))
             ),
             c.folder.is_some(),
@@ -212,7 +214,8 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         None => (String::new(), false),
     };
     ui.set_cloud_text(cloud_text.into());
-    ui.set_cloud_restorable(cloud_ok);
+    ui.set_cloud_restorable(cloud_ok && matches!(st.cloud.get(app.as_str()), Some(Ok(Some(c))) if !c.date.is_empty()));
+    ui.set_cloud_uploadable(cloud_ok);
     set_if_changed(&st.achievements_model, rows);
     set_if_changed(&st.models.stats, stats(st, &game));
     set_if_changed(&st.models.details, details(st, &game));

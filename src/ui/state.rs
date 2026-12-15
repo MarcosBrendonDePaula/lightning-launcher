@@ -378,6 +378,19 @@ impl State {
         });
     }
 
+    /// Envia os saves locais para a nuvem como um save novo.
+    pub fn upload_cloud(&mut self, app: &str) {
+        let (Some(session), Some(game)) = (self.session.clone(), self.game(app).cloned()) else { return };
+        let dir = self.installed.get(app).map(|i| i.path.clone());
+        self.status = format!("Enviando os saves de {}…", game.title);
+        // Depois do envio, a página mostra o save novo.
+        self.cloud.remove(app);
+        self.spawn(move || match crate::cloud::upload(&session, &game, dir.as_deref()) {
+            Ok(text) => Msg::Status(text),
+            Err(e) => Msg::Status(format!("Falha ao enviar os saves: {e}")),
+        });
+    }
+
     /// Restaura o save mais novo da nuvem (com cópia de segurança dos saves locais).
     pub fn restore_cloud(&mut self, app: &str) {
         let (Some(session), Some(game)) = (self.session.clone(), self.game(app).cloned()) else { return };
