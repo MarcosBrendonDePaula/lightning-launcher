@@ -163,6 +163,9 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
         Msg::Status(text) => st.status = text,
         Msg::Linked(Ok(list)) => st.linked = list,
+        Msg::Achievements(app, result) => {
+            st.achievements.insert(app, result);
+        }
         Msg::Groups(Ok(groups)) => {
             st.social.groups = groups;
             st.social.rebuild();

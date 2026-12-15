@@ -57,6 +57,7 @@ pub enum Msg {
     Status(String),
     Linked(Result<Vec<(String, String)>, String>),
     Groups(Result<Vec<crate::social::Group>, String>),
+    Achievements(String, Result<Option<crate::achievements::Progress>, String>),
     GroupCreated(Result<String, String>),
     /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
     SelfUpdate(Result<Option<(String, String)>, String>),
@@ -126,6 +127,9 @@ pub struct State {
     pub collection_member_model: Rc<VecModel<bool>>,
     /// Jogo cuja janela de coleções está aberta.
     pub collection_target: String,
+    /// Conquistas por jogo (appName); `None` = o jogo não tem conquistas da Epic.
+    pub achievements: HashMap<String, Result<Option<crate::achievements::Progress>, String>>,
+    pub achievements_model: Rc<VecModel<crate::AchievementItem>>,
 }
 
 impl State {
@@ -172,6 +176,8 @@ impl State {
             collections_model: Default::default(),
             collection_member_model: Default::default(),
             collection_target: String::new(),
+            achievements: HashMap::new(),
+            achievements_model: Default::default(),
         }
     }
 
@@ -236,6 +242,7 @@ impl State {
         }
         self.reset_install_target();
         self.selected = Some(app.to_string());
+        self.request_achievements(app);
         self.load_selected_hero();
     }
 
@@ -338,6 +345,19 @@ impl State {
         }
         self.settings.save();
         self.rebuild_lists();
+    }
+
+    /// Busca as conquistas do jogo uma vez (ao abrir a página dele).
+    pub fn request_achievements(&mut self, app: &str) {
+        if self.achievements.contains_key(app) {
+            return;
+        }
+        let (Some(session), Some(game)) = (self.session.clone(), self.game(app).cloned()) else { return };
+        self.achievements.insert(app.to_string(), Ok(None));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Achievements(game.app_name.clone(), crate::achievements::fetch(&session, &game.namespace)));
+        });
     }
 
     pub fn toggle_favorite(&mut self, app: &str) {

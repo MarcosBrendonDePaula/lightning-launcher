@@ -178,6 +178,25 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         })
         .collect();
     set_if_changed(&st.models.dlcs, dlcs);
+    let (summary, rows) = match st.achievements.get(app.as_str()) {
+        Some(Ok(Some(p))) => (
+            format!("{} de {} desbloqueadas  ·  {} / {} XP", p.unlocked, p.total, p.xp, p.total_xp),
+            p.list
+                .iter()
+                .map(|a| crate::AchievementItem {
+                    title: if a.hidden && !a.unlocked { "Conquista secreta".into() } else { a.title.clone().into() },
+                    description: if a.hidden && !a.unlocked { "Desbloqueie para ver.".into() } else { a.description.clone().into() },
+                    xp: a.xp,
+                    unlocked: a.unlocked,
+                })
+                .collect(),
+        ),
+        Some(Ok(None)) => ("Este jogo não tem conquistas da Epic.".to_string(), Vec::new()),
+        Some(Err(e)) => (format!("Não consegui carregar as conquistas: {e}"), Vec::new()),
+        None => ("Carregando conquistas…".to_string(), Vec::new()),
+    };
+    ui.set_achievements_summary(summary.into());
+    set_if_changed(&st.achievements_model, rows);
     set_if_changed(&st.models.stats, stats(st, &game));
     set_if_changed(&st.models.details, details(st, &game));
 }

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod achievements;
 mod epic;
 mod install;
 mod manifest;

@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Icons } from "../icons.slint";
-import { DlcItem, GameDetails, InfoItem } from "../models.slint";
+import { Icon, Icons } from "../icons.slint";
+import { AchievementItem, DlcItem, GameDetails, InfoItem } from "../models.slint";
 import { BigButton, GhostButton, IconButton, TabButton } from "../components/buttons.slint";
 import { PopupMenu } from "../components/menu.slint";
 import { ProgressBar } from "../components/progress-bar.slint";
@@ -88,12 +88,15 @@ export component GamePage inherits Rectangle {
     callback verify();
     callback move();
     in property <[DlcItem]> dlcs;
+    in property <[AchievementItem]> achievements;
+    in property <string> achievements-summary;
     callback install-dlc(id: string);
     callback set-launch-args(args: string);
 
     property <bool> idle-installed: root.game.installed && !root.game.installing;
     property <bool> idle-missing: !root.game.installed && !root.game.installing;
     property <bool> showing-details;
+    property <bool> showing-achievements;
 
     background: Theme.backdrop(self.width, self.height);
 
@@ -202,14 +205,20 @@ export component GamePage inherits Rectangle {
             TabButton {
                 text: "SOBRE";
                 font-size: Theme.font-sm;
-                active: !root.showing-details;
-                clicked => { root.showing-details = false; }
+                active: !root.showing-details && !root.showing-achievements;
+                clicked => { root.showing-details = false; root.showing-achievements = false; }
             }
             TabButton {
                 text: "DETALHES";
                 font-size: Theme.font-sm;
                 active: root.showing-details;
-                clicked => { root.showing-details = true; }
+                clicked => { root.showing-details = true; root.showing-achievements = false; }
+            }
+            TabButton {
+                text: "CONQUISTAS";
+                font-size: Theme.font-sm;
+                active: root.showing-achievements;
+                clicked => { root.showing-achievements = true; root.showing-details = false; }
             }
         }
 
@@ -218,7 +227,7 @@ export component GamePage inherits Rectangle {
             background: Theme.border;
         }
 
-        if !root.showing-details: ScrollView {
+        if !root.showing-details && !root.showing-achievements: ScrollView {
             vertical-stretch: 1;
             content-width: self.width;
             content-height: about.preferred-height + 2 * Theme.space-xl;
@@ -235,6 +244,39 @@ export component GamePage inherits Rectangle {
 
         // Altura mínima zero: em janelas baixas os detalhes são cortados em vez de
         // empurrar a barra inferior para fora da janela.
+        if root.showing-achievements: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding-left: Theme.space-xxl;
+                padding-right: Theme.space-xxl;
+                padding-top: Theme.space-xl;
+                padding-bottom: Theme.space-xl;
+                spacing: Theme.space-md;
+                Text { text: root.achievements-summary; color: Theme.text-muted; font-size: Theme.font-md; wrap: word-wrap; }
+                for a in root.achievements: HorizontalLayout {
+                    spacing: Theme.space-md;
+                    opacity: a.unlocked ? 1.0 : 0.6;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: Theme.badge-size + 8px;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            background: a.unlocked ? Theme.accent-strong : Theme.raised;
+                            Icon { commands: a.unlocked ? Icons.check : Icons.star; size: Theme.icon-sm; color: Theme.text; }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text { text: a.title; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-medium; wrap: word-wrap; }
+                        Text { text: a.description; color: Theme.text-dim; font-size: Theme.font-sm; wrap: word-wrap; }
+                    }
+                    Text { text: a.xp + " XP"; color: Theme.text-muted; font-size: Theme.font-sm; vertical-alignment: center; }
+                }
+            }
+        }
+
         if root.showing-details: Rectangle {
             vertical-stretch: 1;
             min-height: 0;

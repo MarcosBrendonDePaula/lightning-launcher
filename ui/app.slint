@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem } from "models.slint";
+import { AchievementItem, ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem } from "models.slint";
 import { ConfirmDialog, DialogFrame } from "components/dialog.slint";
 import { GhostButton } from "components/buttons.slint";
 import { TextField } from "components/text-field.slint";
@@ -18,7 +18,7 @@ import { StorePage } from "views/store-page.slint";
 import { DragArea, TopBar, WindowButton } from "views/top-bar.slint";
 import { Icon, Icons } from "icons.slint";
 
-export { ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem }
+export { AchievementItem, ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem }
 
 // A janela só declara o que o Rust enxerga e monta as telas.
 export component AppWindow inherits Window {
@@ -77,6 +77,8 @@ export component AppWindow inherits Window {
     in property <[InfoItem]> current-stats;
     in property <[InfoItem]> current-details;
     in property <[DlcItem]> current-dlcs;
+    in property <[AchievementItem]> achievements;
+    in property <string> achievements-summary;
     in property <bool> can-install: true;
     // Pastas de biblioteca e a janela Instalar.
     in property <[LibraryFolder]> library-folders;
@@ -479,6 +481,8 @@ export component AppWindow inherits Window {
                 stats: root.current-stats;
                 details: root.current-details;
                 dlcs: root.current-dlcs;
+                achievements: root.achievements;
+                achievements-summary: root.achievements-summary;
                 install-dlc(id) => { root.install-dlc(id); }
                 can-install: root.can-install;
                 progress: root.job-progress;
