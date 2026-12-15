@@ -20,6 +20,7 @@ base64 = "0.22"
 tauri-winrt-notification = "0.7"
 fs2 = "0.4"
 sha1 = "0.10"
+tray-icon = "0.27"
 rfd = "0.15"
 
 [profile.release]

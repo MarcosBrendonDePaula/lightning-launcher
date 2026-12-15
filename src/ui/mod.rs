@@ -13,6 +13,7 @@ mod recent;
 mod social;
 mod storefront;
 mod state;
+mod tray;
 mod store;
 mod sync;
 
@@ -26,6 +27,7 @@ use std::time::Instant;
 
 pub fn run() -> Result<(), slint::PlatformError> {
     let started = Instant::now();
+    crate::self_update::cleanup();
     let ui = AppWindow::new()?;
     crate::notify::register();
     let (tx, rx) = channel();
@@ -47,7 +49,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
     state.borrow_mut().start();
     sync::sync(&ui, &mut state.borrow_mut());
 
+    state.borrow_mut().tray = tray::Tray::create();
     callbacks::wire(&ui, &state);
+    let has_tray = state.borrow().tray.is_some();
     let _pump = messages::start_pump(&ui, state, rx, started);
-    ui.run()
+    // "--minimized" (iniciar com o Windows): só o ícone na bandeja, sem abrir a janela.
+    if !std::env::args().any(|a| a == "--minimized") || !has_tray {
+        ui.show()?;
+    }
+    // O app continua vivo com a janela escondida na bandeja; só termina pelo "Sair".
+    slint::run_event_loop_until_quit()
 }

@@ -343,7 +343,14 @@ export component SettingsDialog inherits Rectangle {
     in property <bool> auto-claim;
     in property <bool> auto-update;
     in property <int> download-limit-kb;
+    in property <bool> start-with-windows;
+    in property <bool> close-to-tray;
+    in property <bool> self-update;
+    in property <string> app-version;
     callback dismissed();
+    callback toggle-start-with-windows();
+    callback toggle-close-to-tray();
+    callback toggle-self-update();
     callback set-download-limit(kb: int);
     callback toggle-auto-update();
     callback view-folder(index: int);
@@ -357,7 +364,7 @@ export component SettingsDialog inherits Rectangle {
     callback toggle-notify-online();
     callback toggle-auto-claim();
 
-    property <string> page: "storage";
+    property <string> page: "general";
 
     background: Theme.scrim;
     TouchArea { clicked => { root.dismissed(); } }
@@ -390,6 +397,7 @@ export component SettingsDialog inherits Rectangle {
                         letter-spacing: Theme.label-tracking;
                     }
                     Rectangle { height: Theme.space-lg; }
+                    SideItem { text: "Geral"; icon: Icons.gear; active: root.page == "general"; clicked => { root.page = "general"; } }
                     SideItem { text: "Armazenamento"; icon: Icons.drive; active: root.page == "storage"; clicked => { root.page = "storage"; } }
                     SideItem { text: "Downloads"; icon: Icons.download; active: root.page == "downloads"; clicked => { root.page = "downloads"; } }
                     SideItem { text: "Notificações"; icon: Icons.bell; active: root.page == "notices"; clicked => { root.page = "notices"; } }
@@ -421,6 +429,30 @@ export component SettingsDialog inherits Rectangle {
                         open-folder(i) => { root.open-folder(i); }
                         toggle-game(id) => { root.toggle-game(id); }
                         uninstall-checked => { root.uninstall-checked(); }
+                    }
+                    if root.page == "general": VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-sm;
+                        Text { text: "Geral"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+                        Text { text: "Lightning " + root.app-version; color: Theme.text-dim; font-size: Theme.font-sm; }
+                        ToggleRow {
+                            title: "Iniciar com o Windows";
+                            description: "Abre minimizado na bandeja do sistema, perto do relógio.";
+                            on: root.start-with-windows;
+                            toggled => { root.toggle-start-with-windows(); }
+                        }
+                        ToggleRow {
+                            title: "Fechar para a bandeja";
+                            description: "O X esconde a janela e o Lightning continua rodando (downloads, chat e avisos). Para sair, use o menu da bandeja.";
+                            on: root.close-to-tray;
+                            toggled => { root.toggle-close-to-tray(); }
+                        }
+                        ToggleRow {
+                            title: "Atualizar o Lightning automaticamente";
+                            description: "Ao abrir, procura uma versão nova no GitHub e instala para a próxima vez que o app abrir.";
+                            on: root.self-update;
+                            toggled => { root.toggle-self-update(); }
+                        }
                     }
                     if root.page == "downloads": VerticalLayout {
                         alignment: start;

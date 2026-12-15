@@ -99,6 +99,9 @@ export component AppWindow inherits Window {
     in property <int> queue-count;
     in property <bool> auto-update;
     in property <int> download-limit-kb;
+    in property <bool> start-with-windows;
+    in property <bool> close-to-tray;
+    in property <bool> self-update;
 
     // Amigos e chat.
     in property <bool> friends-open;
@@ -145,6 +148,9 @@ export component AppWindow inherits Window {
     callback move-game();
     callback set-launch-args(id: string, args: string);
     callback set-download-limit(kb: int);
+    callback toggle-start-with-windows();
+    callback toggle-close-to-tray();
+    callback toggle-self-update();
     callback update-game(id: string);
     callback toggle-auto-update();
     callback close-downloads();
@@ -520,6 +526,13 @@ export component AppWindow inherits Window {
         auto-claim: root.auto-claim;
         auto-update: root.auto-update;
         download-limit-kb: root.download-limit-kb;
+        start-with-windows: root.start-with-windows;
+        close-to-tray: root.close-to-tray;
+        self-update: root.self-update;
+        app-version: root.app-version;
+        toggle-start-with-windows => { root.toggle-start-with-windows(); }
+        toggle-close-to-tray => { root.toggle-close-to-tray(); }
+        toggle-self-update => { root.toggle-self-update(); }
         set-download-limit(kb) => { root.set-download-limit(kb); }
         toggle-auto-update => { root.toggle-auto-update(); }
         dismissed => { root.close-libraries(); }

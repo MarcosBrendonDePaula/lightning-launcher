@@ -54,6 +54,9 @@ fn sync_store(ui: &AppWindow, st: &State) {
     ui.set_downloads_open(st.downloads.page_open);
     ui.set_auto_update(!st.settings.manual_updates);
     ui.set_download_limit_kb(st.settings.download_limit_kb as i32);
+    ui.set_start_with_windows(st.settings.start_with_windows);
+    ui.set_close_to_tray(!st.settings.quit_on_close);
+    ui.set_self_update(!st.settings.no_self_update);
     ui.set_queue_count(st.downloads.queue.len() as i32);
     ui.set_library_checked(st.libraries.checked.len() as i32);
     ui.set_install_path(SharedString::from(st.install_target().map(|p| p.display().to_string()).unwrap_or_default()));

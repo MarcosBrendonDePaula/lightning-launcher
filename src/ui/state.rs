@@ -55,6 +55,9 @@ pub enum Msg {
     ChatHistory(String, Result<Vec<(bool, String)>, String>),
     /// Texto para a barra de status, sem mexer no indicador de ocupado.
     Status(String),
+    /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
+    SelfUpdate(Result<Option<(String, String)>, String>),
+    SelfUpdateInstalled(Result<String, String>),
     Error(String),
 }
 
@@ -107,6 +110,9 @@ pub struct State {
     pub login_web: super::login_web::LoginWeb,
     /// Sem internet: biblioteca do cache e jogos abertos sem login.
     pub offline: bool,
+    pub tray: Option<super::tray::Tray>,
+    /// Mostrar a janela de novo (veio da bandeja) no próximo ciclo.
+    pub show_window: bool,
 }
 
 impl State {
@@ -145,11 +151,19 @@ impl State {
             updates_checked: None,
             login_web: super::login_web::LoginWeb::new(tx.clone()),
             offline: false,
+            tray: None,
+            show_window: false,
         }
     }
 
     /// Mostra o que há em cache e tenta retomar a sessão salva.
     pub fn start(&mut self) {
+        if !self.settings.no_self_update {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::SelfUpdate(crate::self_update::check()));
+            });
+        }
         self.rebuild_lists();
         self.load_covers();
         if epic::has_saved_session() {

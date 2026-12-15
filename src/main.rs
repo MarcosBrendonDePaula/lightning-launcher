@@ -3,6 +3,7 @@
 mod epic;
 mod install;
 mod manifest;
+mod self_update;
 mod notify;
 mod settings;
 mod social;

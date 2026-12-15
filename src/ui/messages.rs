@@ -162,6 +162,19 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::StoreProduct(id, result) => st.store_product_done(id, result),
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
         Msg::Status(text) => st.status = text,
+        Msg::SelfUpdate(Ok(Some((tag, url)))) => {
+            st.status = format!("Baixando o Lightning {tag}…");
+            let tx = st.tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::SelfUpdateInstalled(crate::self_update::install(&url).map(|()| tag)));
+            });
+        }
+        Msg::SelfUpdate(_) => {}
+        Msg::SelfUpdateInstalled(Ok(tag)) => {
+            st.notify("installed", format!("Lightning {tag} instalado"), "A versão nova vale na próxima vez que você abrir o app.".into(), super::notices::Target::FriendRequests);
+            st.status = format!("Lightning {tag} instalado: reabra para usar");
+        }
+        Msg::SelfUpdateInstalled(Err(e)) => st.status = e,
         Msg::Error(e) => {
             st.finish_task();
             st.status = e;
@@ -186,6 +199,34 @@ pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, sta
             ui.set_startup(format!("abriu em {} ms", started.elapsed().as_millis()).into());
         }
         let mut st = st.borrow_mut();
+        let mut changed = false;
+        // Cliques no ícone da bandeja.
+        let actions = st.tray.as_ref().map(|t| t.poll()).unwrap_or_default();
+        for action in actions {
+            match action {
+                super::tray::TrayAction::Quit => {
+                    let _ = slint::quit_event_loop();
+                }
+                super::tray::TrayAction::Show => st.show_window = true,
+                super::tray::TrayAction::Library => {
+                    st.go_home();
+                    st.show_window = true;
+                }
+                super::tray::TrayAction::Store => {
+                    st.open_store();
+                    st.show_window = true;
+                }
+                super::tray::TrayAction::Downloads => {
+                    st.open_downloads();
+                    st.show_window = true;
+                }
+            }
+            changed = true;
+        }
+        if std::mem::take(&mut st.show_window) {
+            let _ = ui.window().show();
+            st.raise_window = true;
+        }
         st.window_focused = {
             use slint::winit_030::WinitWindowAccessor;
             ui.window().with_winit_window(|w| w.has_focus()).unwrap_or(true)
@@ -195,7 +236,6 @@ pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, sta
             use slint::winit_030::WinitWindowAccessor;
             ui.window().with_winit_window(|w| w.focus_window());
         }
-        let mut changed = false;
         while let Ok(msg) = rx.try_recv() {
             handle(&mut st, msg);
             changed = true;

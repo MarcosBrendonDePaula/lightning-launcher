@@ -31,9 +31,10 @@ fn with_winit(ui: &AppWindow, f: impl FnOnce(&slint::winit_030::winit::window::W
     ui.window().with_winit_window(f);
 }
 
-fn wire_window(ui: &AppWindow) {
+fn wire_window(ui: &AppWindow, st: &Shared) {
     use slint::winit_030::winit::window::ResizeDirection;
     let weak = ui.as_weak();
+    let st_close = st.clone();
     ui.on_window_action(move |id| {
         let Some(ui) = weak.upgrade() else { return };
         match id.as_str() {
@@ -46,9 +47,7 @@ fn wire_window(ui: &AppWindow) {
                 ui.window().set_maximized(maximized);
                 ui.set_window_maximized(maximized);
             }
-            "win-close" => {
-                let _ = slint::quit_event_loop();
-            }
+            "win-close" => close_window(&ui, &st_close),
             _ => {}
         }
     });
@@ -71,8 +70,39 @@ fn wire_window(ui: &AppWindow) {
     });
 }
 
+/// Fechar: vai para a bandeja (padrão) ou encerra, conforme a configuração.
+fn close_window(ui: &AppWindow, st: &Shared) {
+    let quit = st.borrow().settings.quit_on_close || st.borrow().tray.is_none();
+    if quit {
+        let _ = slint::quit_event_loop();
+    } else {
+        let _ = ui.window().hide();
+    }
+}
+
 pub fn wire(ui: &AppWindow, st: &Shared) {
-    wire_window(ui);
+    wire_window(ui, st);
+    // Alt+F4 e o fechar do sistema seguem a mesma regra do botão X.
+    let (weak, st_req) = (ui.as_weak(), st.clone());
+    ui.window().on_close_requested(move || {
+        if let Some(ui) = weak.upgrade() {
+            close_window(&ui, &st_req);
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+    ui.on_toggle_start_with_windows(on_state0(st, |st| {
+        st.settings.start_with_windows = !st.settings.start_with_windows;
+        super::tray::set_start_with_windows(st.settings.start_with_windows);
+        st.settings.save();
+    }));
+    ui.on_toggle_close_to_tray(on_state0(st, |st| {
+        st.settings.quit_on_close = !st.settings.quit_on_close;
+        st.settings.save();
+    }));
+    ui.on_toggle_self_update(on_state0(st, |st| {
+        st.settings.no_self_update = !st.settings.no_self_update;
+        st.settings.save();
+    }));
     ui.on_open_login(actions::open_login_page);
     ui.on_start_web_login(on_state0(st, |st| st.login_web.open = true));
     ui.on_cancel_web_login(on_state0(st, |st| st.login_web.open = false));

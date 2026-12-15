@@ -25,6 +25,11 @@ pub struct Settings {
     pub download_limit_kb: u64,
     /// Argumentos extras ao abrir cada jogo (appName -> texto).
     pub launch_args: std::collections::BTreeMap<String, String>,
+    /// Fechar a janela encerra o app (o padrão é ir para a bandeja, como na Steam).
+    pub quit_on_close: bool,
+    pub start_with_windows: bool,
+    /// Não atualizar o próprio Lightning sozinho.
+    pub no_self_update: bool,
 }
 
 impl Settings {
