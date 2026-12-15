@@ -25,6 +25,8 @@ pub enum Kind {
     Update,
     /// Verificar arquivos e baixar de novo só os estragados.
     Repair,
+    /// Mover a instalação para `dir` (outra pasta de biblioteca).
+    Move,
 }
 
 /// Jogo esperando na fila.
@@ -97,7 +99,7 @@ impl State {
         self.enqueue(Pending { app, dir, kind: Kind::Repair, paused: false });
     }
 
-    fn enqueue(&mut self, item: Pending) {
+    pub fn enqueue(&mut self, item: Pending) {
         if self.job.as_ref().is_some_and(|(a, _)| *a == item.app) || self.downloads.queue.iter().any(|p| p.app == item.app) {
             return;
         }
@@ -130,6 +132,7 @@ impl State {
                 Kind::Install => install::install(&session, &game, &dir, &progress),
                 Kind::Update => install::update(&session, &game, &progress),
                 Kind::Repair => install::repair(&session, &game, &progress).map(|_| ()),
+                Kind::Move => install::move_game(&app, &dir, &progress),
             };
             let _ = tx.send(Msg::InstallDone(app, result));
         });
@@ -144,6 +147,7 @@ impl State {
             Kind::Update => "Atualizado".to_string(),
             // A fase final já diz se reparou algo ou se estava tudo certo.
             Kind::Repair => phase,
+            Kind::Move => "Movido".to_string(),
         };
         let detail = match result {
             Ok(()) => self.installed.get(app).map_or(verb.clone(), |i| format!("{verb} · {}", format::size(i.size))),
@@ -208,6 +212,7 @@ impl State {
                     match (p.kind, self.sizes.get(&p.app)) {
                         (Kind::Update, _) => format!("ATUALIZAÇÃO · {}", p.dir.display()),
                         (Kind::Repair, _) => format!("VERIFICAR ARQUIVOS · {}", p.dir.display()),
+                        (Kind::Move, _) => format!("MOVER PARA · {}", p.dir.display()),
                         (Kind::Install, Some(Ok((download, _)))) => format!("{} · {}", format::size(*download), p.dir.display()),
                         _ => p.dir.display().to_string(),
                     }
@@ -317,6 +322,10 @@ impl State {
 
     pub fn verify_game(&mut self, app: &str) {
         self.enqueue_repair(app.to_string());
+    }
+
+    pub fn enqueue_move(&mut self, app: String, target: PathBuf) {
+        self.enqueue(Pending { app, dir: target, kind: Kind::Move, paused: false });
     }
 }
 

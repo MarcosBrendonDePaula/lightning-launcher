@@ -89,6 +89,8 @@ export component InstallDialog inherits Rectangle {
     in property <string> size-text;
     in property <[LibraryFolder]> folders;
     in property <int> selected;
+    // Modo "mover": mesmo layout, outros textos.
+    in property <bool> moving;
     callback choose(index: int);
     callback confirm();
     callback dismissed();
@@ -114,7 +116,7 @@ export component InstallDialog inherits Rectangle {
 
             HorizontalLayout {
                 Text {
-                    text: "Instalar";
+                    text: root.moving ? "Mover para outra pasta" : "Instalar";
                     color: Theme.text;
                     font-size: Theme.font-heading;
                     font-weight: Theme.weight-bold;
@@ -159,7 +161,7 @@ export component InstallDialog inherits Rectangle {
 
             HorizontalLayout {
                 Text {
-                    text: "INSTALAR EM:";
+                    text: root.moving ? "MOVER PARA:" : "INSTALAR EM:";
                     color: Theme.text-muted;
                     font-size: Theme.font-sm;
                     font-weight: Theme.weight-bold;
@@ -189,7 +191,7 @@ export component InstallDialog inherits Rectangle {
                 spacing: Theme.space-md;
                 padding-top: Theme.space-sm;
                 DialogButton {
-                    text: "Instalar";
+                    text: root.moving ? "Mover" : "Instalar";
                     primary: true;
                     enabled: root.selected >= 0 && root.selected < root.folders.length && root.folders[root.selected].fits;
                     clicked => { root.confirm(); }

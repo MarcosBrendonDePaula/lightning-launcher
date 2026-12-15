@@ -77,6 +77,7 @@ export component AppWindow inherits Window {
     in property <int> install-library;
     in property <string> install-path;
     in property <bool> install-dialog-open;
+    in property <bool> install-moving;
     in property <bool> libraries-open;
     in property <string> libraries-status;
 
@@ -141,6 +142,7 @@ export component AppWindow inherits Window {
     callback pause-download();
     callback resume-download(id: string);
     callback verify-game(id: string);
+    callback move-game();
     callback set-download-limit(kb: int);
     callback update-game(id: string);
     callback toggle-auto-update();
@@ -423,6 +425,7 @@ export component AppWindow inherits Window {
                 play => { root.play(root.current.id); }
                 update => { root.update-game(root.current.id); }
                 verify => { root.verify-game(root.current.id); }
+                move => { root.move-game(); }
                 install => { root.install(); }
                 cancel => { root.cancel(); }
                 open-folder => { root.open-folder(root.current.id); }
@@ -494,6 +497,7 @@ export component AppWindow inherits Window {
         size-text: root.current-stats.length > 1 ? root.current-stats[1].value : "";
         folders: root.library-folders;
         selected: root.install-library;
+        moving: root.install-moving;
         choose(i) => { root.set-install-library(i); }
         confirm => { root.confirm-install(); }
         dismissed => { root.close-install-dialog(); }

@@ -79,6 +79,7 @@ fn handle(st: &mut State, msg: Msg) {
             st.status = match &result {
                 Ok(()) if was_update => format!("{title} atualizado"),
                 Ok(()) if kind == super::downloads::Kind::Repair => format!("{title}: {phase}"),
+                Ok(()) if kind == super::downloads::Kind::Move => format!("{title} movido"),
                 Ok(()) => format!("{title} instalado"),
                 Err(e) => format!("Falha ao instalar: {e}"),
             };
@@ -86,6 +87,7 @@ fn handle(st: &mut State, msg: Msg) {
                 st.updates.remove(&app);
             }
             match result {
+                Ok(()) if kind == super::downloads::Kind::Move => st.notify("installed", "Jogo movido".into(), format!("{title} está na nova pasta"), super::notices::Target::Game(app.clone())),
                 Ok(()) if kind == super::downloads::Kind::Repair => st.notify("installed", "Verificação concluída".into(), format!("{title}: {phase}"), super::notices::Target::Game(app.clone())),
                 Ok(()) if was_update => st.notify("installed", "Atualização concluída".into(), format!("{title} foi atualizado"), super::notices::Target::Game(app.clone())),
                 Ok(()) => st.notify("installed", "Instalação concluída".into(), format!("{title} está pronto para jogar"), super::notices::Target::Game(app.clone())),

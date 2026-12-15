@@ -408,6 +408,58 @@ pub fn launch(s: &Session, g: &Game) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- Mover ----------
+
+/// Move a instalação para `target`. Na mesma unidade é só renomear (instantâneo);
+/// entre discos, copia com progresso e apaga o original só depois de tudo copiado.
+pub fn move_game(app: &str, target: &Path, prog: &Progress) -> Result<(), String> {
+    let mut db = installed();
+    let inst = db.get(app).cloned().ok_or("jogo não instalado por este launcher")?;
+    if target.exists() && fs::read_dir(target).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        return Err(format!("a pasta de destino já tem arquivos: {}", target.display()));
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    prog.set_phase("Movendo…");
+    if fs::rename(&inst.path, target).is_err() {
+        // Outro disco: copia tudo e só então apaga a origem.
+        prog.set_phase("Copiando para o novo disco…");
+        prog.total.store(inst.size.max(1), Ordering::Relaxed);
+        prog.done.store(0, Ordering::Relaxed);
+        if let Err(e) = copy_tree(&inst.path, target, prog) {
+            let _ = fs::remove_dir_all(target);
+            return Err(e);
+        }
+        prog.set_phase("Apagando a pasta antiga…");
+        fs::remove_dir_all(&inst.path).map_err(|e| format!("copiado, mas não consegui apagar a pasta antiga: {e}"))?;
+    }
+    if let Some(entry) = db.get_mut(app) {
+        entry.path = target.to_owned();
+    }
+    save_installed(&db);
+    prog.set_phase("Movido");
+    Ok(())
+}
+
+fn copy_tree(from: &Path, to: &Path, prog: &Progress) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(from).map_err(|e| e.to_string())? {
+        if prog.cancel.load(Ordering::Relaxed) {
+            return Err("cópia cancelada".into());
+        }
+        let entry = entry.map_err(|e| e.to_string())?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_tree(&entry.path(), &dest, prog)?;
+        } else {
+            let n = fs::copy(entry.path(), &dest).map_err(|e| format!("{}: {e}", entry.path().display()))?;
+            prog.done.fetch_add(n, Ordering::Relaxed);
+        }
+    }
+    Ok(())
+}
+
 // ---------- Importar jogos instalados por outro launcher ----------
 
 /// Registra um jogo que já está no disco (instalado pelo launcher oficial), sem baixar nada.
@@ -488,6 +540,21 @@ pub fn import_legacy_launcher() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_tree_copies_everything() {
+        let root = std::env::temp_dir().join(format!("lightning-copy-{}", std::process::id()));
+        let (a, b) = (root.join("a"), root.join("b"));
+        fs::create_dir_all(a.join("sub")).unwrap();
+        fs::write(a.join("x.txt"), b"12345").unwrap();
+        fs::write(a.join("sub").join("y.bin"), vec![7u8; 1000]).unwrap();
+        let prog = Progress::default();
+        copy_tree(&a, &b, &prog).unwrap();
+        assert_eq!(fs::read(b.join("x.txt")).unwrap(), b"12345");
+        assert_eq!(fs::read(b.join("sub").join("y.bin")).unwrap().len(), 1000);
+        assert_eq!(prog.done.load(Ordering::Relaxed), 1005);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn imports_from_egstore_folder() {

@@ -50,6 +50,7 @@ fn sync_store(ui: &AppWindow, st: &State) {
     ui.set_install_library(st.libraries.target as i32);
     ui.set_library_view(st.libraries.view as i32);
     ui.set_install_dialog_open(st.libraries.install_dialog);
+    ui.set_install_moving(st.libraries.moving);
     ui.set_downloads_open(st.downloads.page_open);
     ui.set_auto_update(!st.settings.manual_updates);
     ui.set_download_limit_kb(st.settings.download_limit_kb as i32);

@@ -24,6 +24,8 @@ pub struct Libraries {
     pub checked: HashSet<String>,
     /// Janela "Instalar" (escolha da pasta) aberta.
     pub install_dialog: bool,
+    /// A mesma janela, no modo "Mover para outra pasta".
+    pub moving: bool,
 }
 
 /// Pasta usada quando nenhuma foi cadastrada.
@@ -78,7 +80,11 @@ impl State {
         let folders = self.library_folders();
         let default = self.default_library_index();
         // Espaço que o jogo aberto precisa, para marcar as pastas onde ele não cabe.
-        let needed = self.selected_game().and_then(|g| self.sizes.get(&g.app_name)).and_then(|s| s.as_ref().ok()).map(|(_, disk)| *disk);
+        let needed = if self.libraries.moving {
+            self.selected_game().and_then(|g| self.installed.get(&g.app_name)).map(|i| i.size)
+        } else {
+            self.selected_game().and_then(|g| self.sizes.get(&g.app_name)).and_then(|s| s.as_ref().ok()).map(|(_, disk)| *disk)
+        };
         let rows: Vec<LibraryFolder> = folders
             .iter()
             .enumerate()
@@ -247,6 +253,7 @@ impl State {
     /// Botão Instalar da página do jogo: abre a janela de escolha da pasta.
     pub fn open_install_dialog(&mut self) {
         self.reset_install_target();
+        self.libraries.moving = false;
         self.libraries.install_dialog = true;
         self.rebuild_libraries();
     }
@@ -257,7 +264,25 @@ impl State {
 
     pub fn confirm_install(&mut self) {
         self.libraries.install_dialog = false;
-        self.install_selected();
+        if self.libraries.moving {
+            self.libraries.moving = false;
+            let (Some(app), Some(target)) = (self.selected.clone(), self.install_target()) else { return };
+            if self.installed.get(&app).is_some_and(|i| same(&i.path, &target)) {
+                self.status = "O jogo já está nessa pasta.".into();
+                return;
+            }
+            self.enqueue_move(app, target);
+        } else {
+            self.install_selected();
+        }
+    }
+
+    /// "Mover para outra pasta…" na página do jogo: a janela Instalar no modo mover.
+    pub fn open_move_dialog(&mut self) {
+        self.reset_install_target();
+        self.libraries.moving = true;
+        self.libraries.install_dialog = true;
+        self.rebuild_libraries();
     }
 
     /// Importa jogos que já estão no disco (instalados pelo launcher oficial): procura na

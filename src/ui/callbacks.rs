@@ -119,6 +119,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_open_downloads(on_state0(st, State::open_downloads));
     ui.on_pause_download(on_state0(st, State::pause_download));
     ui.on_resume_download(on_state(st, |st, id: slint::SharedString| st.resume_download(&id)));
+    ui.on_move_game(on_state0(st, State::open_move_dialog));
     ui.on_verify_game(on_state(st, |st, id: slint::SharedString| st.verify_game(&id)));
     ui.on_set_download_limit(on_state(st, |st, kb: i32| st.set_download_limit(kb.max(0) as u64)));
     ui.on_update_game(on_state(st, |st, id: slint::SharedString| st.update_game(&id)));
