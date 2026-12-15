@@ -14,6 +14,7 @@ pub fn attach_models(ui: &AppWindow, models: &Models) {
     ui.set_recent_games(ModelRc::from(models.recent.clone()));
     ui.set_current_stats(ModelRc::from(models.stats.clone()));
     ui.set_current_details(ModelRc::from(models.details.clone()));
+    ui.set_current_dlcs(ModelRc::from(models.dlcs.clone()));
 }
 
 pub fn attach_store(ui: &AppWindow, models: &super::storefront::StoreModels) {
@@ -152,6 +153,17 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         update_queued: st.downloads.queue.iter().any(|p| p.app == *app),
         launch_args: st.settings.launch_args.get(app.as_str()).cloned().unwrap_or_default().into(),
     });
+    let dlcs: Vec<crate::DlcItem> = st
+        .dlcs_of(&game)
+        .into_iter()
+        .map(|d| crate::DlcItem {
+            id: d.app_name.clone().into(),
+            title: d.title.clone().into(),
+            installed: st.installed.contains_key(&d.app_name),
+            busy: st.job.as_ref().is_some_and(|(a, _)| *a == d.app_name) || st.downloads.queue.iter().any(|p| p.app == d.app_name),
+        })
+        .collect();
+    set_if_changed(&st.models.dlcs, dlcs);
     set_if_changed(&st.models.stats, stats(st, &game));
     set_if_changed(&st.models.details, details(st, &game));
 }

@@ -159,6 +159,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_move_game(on_state0(st, State::open_move_dialog));
     let mut set_args = on_state(st, |st, (id, args): (slint::SharedString, slint::SharedString)| st.set_launch_args(&id, &args));
     ui.on_set_launch_args(move |id, args| set_args((id, args)));
+    ui.on_install_dlc(on_state(st, |st, id: slint::SharedString| st.install_dlc(&id)));
     ui.on_verify_game(on_state(st, |st, id: slint::SharedString| st.verify_game(&id)));
     ui.on_set_download_limit(on_state(st, |st, kb: i32| st.set_download_limit(kb.max(0) as u64)));
     ui.on_update_game(on_state(st, |st, id: slint::SharedString| st.update_game(&id)));

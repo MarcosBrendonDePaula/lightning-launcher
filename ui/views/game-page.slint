@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { GameDetails, InfoItem } from "../models.slint";
+import { DlcItem, GameDetails, InfoItem } from "../models.slint";
 import { BigButton, GhostButton, IconButton, TabButton } from "../components/buttons.slint";
 import { PopupMenu } from "../components/menu.slint";
 import { ProgressBar } from "../components/progress-bar.slint";
@@ -87,6 +87,8 @@ export component GamePage inherits Rectangle {
     callback uninstall();
     callback verify();
     callback move();
+    in property <[DlcItem]> dlcs;
+    callback install-dlc(id: string);
     callback set-launch-args(args: string);
 
     property <bool> idle-installed: root.game.installed && !root.game.installing;
@@ -246,6 +248,24 @@ export component GamePage inherits Rectangle {
                 for item in root.details: LabeledValue {
                     label: item.label;
                     value: item.value;
+                }
+                if root.dlcs.length > 0: VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Caption { text: "DLCS NA SUA CONTA (" + root.dlcs.length + ")"; }
+                    for d in root.dlcs: HorizontalLayout {
+                        spacing: Theme.space-md;
+                        Text { text: d.title; color: Theme.text; font-size: Theme.font-md; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        if d.installed: Text { text: "Instalada"; color: Theme.text-dim; font-size: Theme.font-sm; vertical-alignment: center; }
+                        if !d.installed && d.busy: Text { text: "Na fila"; color: Theme.text-dim; font-size: Theme.font-sm; vertical-alignment: center; }
+                        if !d.installed && !d.busy && root.game.installed: Rectangle {
+                            width: dlc-text.preferred-width + 2 * Theme.space-lg;
+                            height: Theme.control-height;
+                            border-radius: Theme.radius-sm;
+                            background: dlc-touch.has-hover ? Theme.highlighted : Theme.raised;
+                            dlc-text := Text { text: "Instalar"; color: Theme.text; font-size: Theme.font-sm; }
+                            dlc-touch := TouchArea { mouse-cursor: pointer; clicked => { root.install-dlc(d.id); } }
+                        }
+                    }
                 }
                 if root.game.installed: VerticalLayout {
                     spacing: Theme.space-sm;

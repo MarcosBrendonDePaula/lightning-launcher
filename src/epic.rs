@@ -40,6 +40,9 @@ pub struct Game {
     pub description: String,
     #[serde(default)]
     pub developer: String,
+    /// DLC: id de catálogo do jogo principal (vazio para jogos).
+    #[serde(default)]
+    pub main_game: Option<String>,
 }
 
 impl Game {
@@ -183,7 +186,7 @@ pub fn fetch_library(s: &Session) -> Result<Vec<Game>, String> {
     }
     let token = s.access_token.clone();
     let ns_list: Vec<_> = by_ns.into_iter().collect();
-    let titles: HashMap<String, (String, Option<String>, Option<String>, String, String)> = ns_list
+    let titles: HashMap<String, (String, Option<String>, Option<String>, String, String, Option<String>)> = ns_list
         .chunks(ns_list.len().div_ceil(16).max(1))
         .map(|chunk| {
             let chunk = chunk.to_vec();
@@ -207,6 +210,11 @@ pub fn fetch_library(s: &Session) -> Result<Vec<Game>, String> {
                                         pick(&item["keyImages"], &["DieselGameBox", "OfferImageWide", "DieselStoreFrontWide", "featuredMedia"]),
                                         item["description"].as_str().unwrap_or_default().to_owned(),
                                         item["developer"].as_str().unwrap_or_default().to_owned(),
+                                        // DLC: pelo jogo principal indicado ou, sem ele, só a marca de addon
+                                        // (o jogo principal é achado depois, pelo namespace).
+                                        item["mainGameItem"]["id"].as_str().map(str::to_owned).or_else(|| {
+                                            item["categories"].as_array()?.iter().any(|c| c["path"] == "addons").then(|| String::new())
+                                        }),
                                     ));
                                 }
                             }
@@ -229,11 +237,21 @@ pub fn fetch_library(s: &Session) -> Result<Vec<Game>, String> {
             hero_url: titles.get(&r.catalog_item_id).and_then(|t| t.2.clone()),
             description: titles.get(&r.catalog_item_id).map(|t| t.3.clone()).unwrap_or_default(),
             developer: titles.get(&r.catalog_item_id).map(|t| t.4.clone()).unwrap_or_default(),
+            main_game: titles.get(&r.catalog_item_id).and_then(|t| t.5.clone()),
             namespace: r.namespace,
             catalog_item_id: r.catalog_item_id,
             app_name: r.app_name,
         })
         .collect();
+    // Addons sem jogo principal indicado: o jogo do mesmo namespace que não é addon.
+    let mains: HashMap<String, String> = games
+        .iter()
+        .filter(|g| g.main_game.is_none())
+        .map(|g| (g.namespace.clone(), g.catalog_item_id.clone()))
+        .collect();
+    for g in games.iter_mut().filter(|g| g.main_game.as_deref() == Some("")) {
+        g.main_game = mains.get(&g.namespace).cloned();
+    }
     games.sort_by_key(|g| g.title.to_lowercase());
     games.dedup_by(|a, b| a.app_name == b.app_name);
     let _ = std::fs::write(data_dir().join("library.json"), serde_json::to_string(&games).unwrap());
@@ -287,5 +305,24 @@ pub fn download_covers(games: &[Game]) {
         .collect();
     for h in handles {
         let _ = h.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cargo test live_dlc -- --ignored --nocapture`: conta DLCs da biblioteca real.
+    #[test]
+    #[ignore]
+    fn live_dlc_detection() {
+        let s = resume().and_then(|r| r.ok()).expect("sem sessão");
+        let games = fetch_library(&s).expect("biblioteca");
+        let dlcs: Vec<&Game> = games.iter().filter(|g| g.main_game.is_some()).collect();
+        println!("{} itens, {} DLCs", games.len(), dlcs.len());
+        for d in dlcs.iter().take(5) {
+            let main = games.iter().find(|g| Some(g.catalog_item_id.as_str()) == d.main_game.as_deref()).map(|g| g.title.as_str());
+            println!("  {} -> {}", d.title, main.unwrap_or("(jogo principal fora da biblioteca)"));
+        }
     }
 }

@@ -68,6 +68,7 @@ pub struct Models {
     pub recent: Rc<VecModel<GameItem>>,
     pub stats: Rc<VecModel<InfoItem>>,
     pub details: Rc<VecModel<InfoItem>>,
+    pub dlcs: Rc<VecModel<crate::DlcItem>>,
 }
 
 pub struct State {
@@ -251,7 +252,8 @@ impl State {
             "hidden" => hidden,
             _ => !hidden,
         };
-        view_ok && (!self.installed_only || self.installed.contains_key(app)) && game.title.to_lowercase().contains(query)
+        // DLCs aparecem na página do jogo principal, não na grade.
+        game.main_game.is_none() && view_ok && (!self.installed_only || self.installed.contains_key(app)) && game.title.to_lowercase().contains(query)
     }
 
     /// Ordem da grade conforme a escolha: alfabética, jogados recentemente ou tamanho.
@@ -281,6 +283,22 @@ impl State {
         .into();
         self.settings.save();
         self.rebuild_lists();
+    }
+
+    /// DLCs do jogo (itens da biblioteca cujo jogo principal é ele).
+    pub fn dlcs_of(&self, game: &Game) -> Vec<&Game> {
+        self.games.iter().filter(|g| g.main_game.as_deref() == Some(game.catalog_item_id.as_str())).collect()
+    }
+
+    /// Instala a DLC na pasta do jogo principal (precisa dele instalado).
+    pub fn install_dlc(&mut self, dlc_app: &str) {
+        let Some(dlc) = self.game(dlc_app).cloned() else { return };
+        let main = self.games.iter().find(|g| Some(g.catalog_item_id.as_str()) == dlc.main_game.as_deref()).cloned();
+        let Some(dir) = main.and_then(|m| self.installed.get(&m.app_name).map(|i| i.path.clone())) else {
+            self.status = "Instale o jogo principal antes da DLC.".into();
+            return;
+        };
+        self.enqueue_install(dlc.app_name.clone(), dir);
     }
 
     pub fn toggle_favorite(&mut self, app: &str) {

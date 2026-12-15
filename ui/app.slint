@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { ChatLine, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem } from "models.slint";
+import { ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem } from "models.slint";
 import { ConfirmDialog } from "components/dialog.slint";
 import { PopupMenu } from "components/menu.slint";
 import { AboutDialog } from "views/about-dialog.slint";
@@ -16,7 +16,7 @@ import { StorePage } from "views/store-page.slint";
 import { DragArea, TopBar, WindowButton } from "views/top-bar.slint";
 import { Icon, Icons } from "icons.slint";
 
-export { ChatLine, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem }
+export { ChatLine, DlcItem, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem }
 
 // A janela só declara o que o Rust enxerga e monta as telas.
 export component AppWindow inherits Window {
@@ -72,6 +72,7 @@ export component AppWindow inherits Window {
     in property <GameDetails> current;
     in property <[InfoItem]> current-stats;
     in property <[InfoItem]> current-details;
+    in property <[DlcItem]> current-dlcs;
     in property <bool> can-install: true;
     // Pastas de biblioteca e a janela Instalar.
     in property <[LibraryFolder]> library-folders;
@@ -158,6 +159,7 @@ export component AppWindow inherits Window {
     callback resume-download(id: string);
     callback verify-game(id: string);
     callback move-game();
+    callback install-dlc(id: string);
     callback set-launch-args(id: string, args: string);
     callback set-download-limit(kb: int);
     callback toggle-start-with-windows();
@@ -450,6 +452,8 @@ export component AppWindow inherits Window {
                 game: root.current;
                 stats: root.current-stats;
                 details: root.current-details;
+                dlcs: root.current-dlcs;
+                install-dlc(id) => { root.install-dlc(id); }
                 can-install: root.can-install;
                 progress: root.job-progress;
                 progress-text: root.job-text;
