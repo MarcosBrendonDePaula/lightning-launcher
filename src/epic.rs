@@ -58,6 +58,7 @@ impl Game {
 }
 
 pub fn data_dir() -> PathBuf {
+    // Pasta mantida com o nome antigo do projeto para não perder sessão e configurações.
     let d = dirs::data_dir().unwrap_or_else(|| ".".into()).join("fast-launcher");
     let _ = std::fs::create_dir_all(&d);
     d
@@ -65,7 +66,7 @@ pub fn data_dir() -> PathBuf {
 
 pub fn client() -> reqwest::blocking::Client {
     reqwest::blocking::Client::builder()
-        .user_agent("fast-launcher/0.1")
+        .user_agent("lightning-launcher/0.1")
         .build()
         .expect("http client")
 }

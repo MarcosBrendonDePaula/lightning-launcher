@@ -1,0 +1,201 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { LibraryFolder } from "../models.slint";
+import { IconButton } from "../components/buttons.slint";
+
+// Linha de uma pasta: a escolhida fica destacada; estrela marca a padrão e ⚠ avisa falta de espaço.
+component FolderChoice inherits Rectangle {
+    in property <LibraryFolder> folder;
+    in property <bool> selected;
+    callback clicked();
+
+    height: Theme.install-choice-height;
+    border-radius: Theme.radius-sm;
+    background: root.selected ? Theme.accent-strong : touch.has-hover ? Theme.highlighted : Theme.input;
+    animate background { duration: Theme.fast; }
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+        Icon {
+            commands: root.folder.fits ? Icons.drive : Icons.warning;
+            color: !root.folder.fits ? Theme.warning : root.selected ? Theme.text-on-accent : Theme.text-muted;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.folder.drive;
+                color: root.selected ? Theme.text-on-accent : Theme.text;
+                font-size: Theme.font-lg;
+                overflow: elide;
+            }
+            Text {
+                text: root.folder.path;
+                color: root.selected ? Theme.text-on-accent.transparentize(30%) : Theme.text-dim;
+                font-size: Theme.font-xs;
+                overflow: elide;
+            }
+        }
+        if root.folder.is-default: Icon {
+            commands: Icons.star;
+            filled: true;
+            size: Theme.icon-sm;
+            color: root.selected ? Theme.text-on-accent : Theme.warning;
+        }
+        Text {
+            text: root.folder.free-text + " LIVRE(S)";
+            color: root.selected ? Theme.text-on-accent : Theme.text-muted;
+            font-size: Theme.font-sm;
+            font-weight: Theme.weight-bold;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: Theme.control-height + Theme.space-xs;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-sm;
+    background: !root.enabled ? Theme.disabled
+        : root.primary ? (touch.has-hover ? Theme.accent : Theme.accent-strong)
+        : (touch.has-hover ? Theme.highlighted : Theme.raised);
+    Text {
+        text: root.text;
+        color: root.enabled ? Theme.text-on-accent : Theme.text-dim;
+        font-size: Theme.font-md;
+        font-weight: Theme.weight-medium;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Janela "Instalar": o jogo, o espaço que ele precisa e em qual pasta de biblioteca vai.
+export component InstallDialog inherits Rectangle {
+    in property <string> title;
+    in property <image> cover;
+    in property <string> size-text;
+    in property <[LibraryFolder]> folders;
+    in property <int> selected;
+    callback choose(index: int);
+    callback confirm();
+    callback dismissed();
+    callback manage();
+
+    background: Theme.scrim;
+    TouchArea { clicked => { root.dismissed(); } }
+
+    Rectangle {
+        width: min(Theme.install-dialog-width, root.width - 2 * Theme.space-xl);
+        height: content.preferred-height;
+        background: Theme.panel;
+        border-radius: Theme.radius-lg;
+        border-width: Theme.hairline;
+        border-color: Theme.border;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: Theme.shadow-blur * 2;
+        TouchArea { }
+
+        content := VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-lg;
+
+            HorizontalLayout {
+                Text {
+                    text: "Instalar";
+                    color: Theme.text;
+                    font-size: Theme.font-heading;
+                    font-weight: Theme.weight-bold;
+                    horizontal-stretch: 1;
+                }
+                IconButton { icon: Icons.close; clicked => { root.dismissed(); } }
+            }
+
+            // O jogo e quanto ele ocupa.
+            Rectangle {
+                height: Theme.install-game-height;
+                border-width: Theme.hairline;
+                border-color: Theme.border;
+                border-radius: Theme.radius-sm;
+                HorizontalLayout {
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-md;
+                    Rectangle {
+                        width: self.height * Theme.install-thumb-aspect;
+                        border-radius: Theme.radius-sm;
+                        background: Theme.empty-cover;
+                        clip: true;
+                        Image { width: parent.width; height: parent.height; source: root.cover; image-fit: ImageFit.cover; }
+                    }
+                    Text {
+                        text: root.title;
+                        color: Theme.text;
+                        font-size: Theme.font-lg;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.size-text;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-md;
+                        font-weight: Theme.weight-bold;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                Text {
+                    text: "INSTALAR EM:";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-sm;
+                    font-weight: Theme.weight-bold;
+                    letter-spacing: Theme.label-tracking;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton { icon: Icons.gear; clicked => { root.manage(); } }
+            }
+
+            VerticalLayout {
+                spacing: Theme.space-sm;
+                for folder[i] in root.folders: FolderChoice {
+                    folder: folder;
+                    selected: i == root.selected;
+                    clicked => { root.choose(i); }
+                }
+            }
+
+            if root.selected >= 0 && root.selected < root.folders.length && !root.folders[root.selected].fits: Text {
+                text: "Não há espaço livre suficiente nessa pasta.";
+                color: Theme.warning;
+                font-size: Theme.font-sm;
+            }
+
+            HorizontalLayout {
+                spacing: Theme.space-md;
+                padding-top: Theme.space-sm;
+                DialogButton {
+                    text: "Instalar";
+                    primary: true;
+                    enabled: root.selected >= 0 && root.selected < root.folders.length && root.folders[root.selected].fits;
+                    clicked => { root.confirm(); }
+                }
+                DialogButton { text: "Cancelar"; clicked => { root.dismissed(); } }
+            }
+        }
+    }
+}

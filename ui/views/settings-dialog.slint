@@ -1,0 +1,448 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { LibraryFolder, LibraryGame } from "../models.slint";
+import { IconButton } from "../components/buttons.slint";
+import { PopupMenu } from "../components/menu.slint";
+
+// Item do menu lateral das configurações.
+component SideItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked();
+    height: Theme.menu-row-height + Theme.space-sm;
+    border-radius: Theme.radius-sm;
+    background: root.active ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        alignment: start;
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+        Rectangle {
+            width: Theme.icon-size;
+            Icon { commands: root.icon; size: Theme.icon-sm; color: root.active ? Theme.text : Theme.text-muted; }
+        }
+        Text {
+            text: root.text;
+            color: root.active ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-md;
+            vertical-alignment: center;
+            horizontal-alignment: left;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Liga/desliga com texto explicativo.
+component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> on;
+    callback toggled();
+    height: row.preferred-height;
+    row := HorizontalLayout {
+        padding-top: Theme.space-md;
+        padding-bottom: Theme.space-md;
+        spacing: Theme.space-lg;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.space-xs;
+            Text { text: root.title; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-medium; wrap: word-wrap; }
+            Text { text: root.description; color: Theme.text-dim; font-size: Theme.font-sm; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.switch-width;
+                height: Theme.switch-height;
+                border-radius: self.height / 2;
+                background: root.on ? Theme.accent-strong : Theme.raised;
+                animate background { duration: Theme.fast; }
+                Rectangle {
+                    x: root.on ? parent.width - self.width - 3px : 3px;
+                    width: parent.height - 6px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Theme.text;
+                    animate x { duration: Theme.fast; easing: ease-out; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+            }
+        }
+    }
+}
+
+// Barra de uso do disco: jogos do launcher, outros arquivos e espaço livre.
+component UsageBar inherits VerticalLayout {
+    in property <LibraryFolder> folder;
+    spacing: Theme.space-sm;
+    Rectangle {
+        height: Theme.progress-height + 2px;
+        border-radius: self.height / 2;
+        background: Theme.raised;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.folder.games-share;
+            background: Theme.accent;
+        }
+        Rectangle {
+            x: parent.width * root.folder.games-share;
+            width: parent.width * root.folder.other-share;
+            background: Theme.warning;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-lg;
+        alignment: start;
+        for legend in [
+            { color: Theme.accent, label: "JOGOS " + root.folder.size },
+            { color: Theme.warning, label: "OUTROS ARQUIVOS " + root.folder.other-text },
+            { color: Theme.text-dim, label: "ESPAÇO LIVRE " + root.folder.free-text },
+        ]: HorizontalLayout {
+            spacing: Theme.space-xs;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: Theme.presence-dot - 2px; height: self.width; border-radius: self.width / 2; background: legend.color; }
+            }
+            Text { text: legend.label; color: Theme.text-muted; font-size: Theme.font-xs; font-weight: Theme.weight-bold; }
+        }
+    }
+}
+
+// Página Armazenamento: escolha da pasta, uso do disco e jogos instalados nela.
+component StoragePage inherits VerticalLayout {
+    in property <[LibraryFolder]> folders;
+    in property <int> view;
+    in property <[LibraryGame]> games;
+    in property <int> checked;
+    in property <string> status;
+    callback view-folder(index: int);
+    callback add-folder();
+    callback remove-folder(index: int);
+    callback make-default(index: int);
+    callback open-folder(index: int);
+    callback toggle-game(id: string);
+    callback uninstall-checked();
+
+    property <LibraryFolder> current: root.view >= 0 && root.view < root.folders.length ? root.folders[root.view] : root.folders[0];
+    property <bool> confirming;
+    spacing: Theme.space-lg;
+
+    Text { text: "Armazenamento"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+
+    // Seletor de pasta (como a lista de discos da Steam) e botão de adicionar.
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+        picker := Rectangle {
+            horizontal-stretch: 1;
+            height: Theme.install-choice-height;
+            border-radius: Theme.radius-sm;
+            background: picker-touch.has-hover ? Theme.highlighted : Theme.input;
+            HorizontalLayout {
+                padding-left: Theme.space-md;
+                padding-right: Theme.space-md;
+                spacing: Theme.space-md;
+                Icon { commands: Icons.drive; color: Theme.text-muted; }
+                Text {
+                    text: root.current.drive;
+                    color: Theme.text;
+                    font-size: Theme.font-lg;
+                    font-weight: Theme.weight-medium;
+                    vertical-alignment: center;
+                }
+                if root.current.is-default: Icon { commands: Icons.star; filled: true; size: Theme.icon-sm; color: Theme.warning; }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.current.free.to-uppercase();
+                    color: Theme.text-muted;
+                    font-size: Theme.font-sm;
+                    font-weight: Theme.weight-bold;
+                    vertical-alignment: center;
+                }
+                Icon { commands: Icons.chevron-down; size: Theme.icon-sm; color: Theme.text-muted; }
+            }
+            picker-touch := TouchArea { mouse-cursor: pointer; clicked => { folder-menu.show(); } }
+            folder-menu := PopupWindow {
+                y: parent.height;
+                width: parent.width;
+                Rectangle {
+                    background: Theme.overlay;
+                    border-radius: Theme.radius-sm;
+                    border-width: Theme.hairline;
+                    border-color: Theme.border;
+                    drop-shadow-color: Theme.shadow;
+                    drop-shadow-blur: Theme.shadow-blur;
+                    VerticalLayout {
+                        padding: Theme.space-xs;
+                        for f[i] in root.folders: Rectangle {
+                            height: Theme.menu-row-height + Theme.space-md;
+                            border-radius: Theme.radius-sm;
+                            background: opt.has-hover ? Theme.hover : transparent;
+                            HorizontalLayout {
+                                padding-left: Theme.space-md;
+                                padding-right: Theme.space-md;
+                                spacing: Theme.space-md;
+                                Text { text: f.path; color: Theme.text; font-size: Theme.font-md; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                if f.is-default: Icon { commands: Icons.star; filled: true; size: Theme.icon-sm; color: Theme.warning; }
+                                Text { text: f.free-text + " livres"; color: Theme.text-dim; font-size: Theme.font-sm; vertical-alignment: center; }
+                            }
+                            opt := TouchArea { clicked => { root.view-folder(i); } }
+                        }
+                    }
+                }
+            }
+        }
+        IconButton { icon: Icons.plus; clicked => { root.add-folder(); } }
+    }
+
+    // Caminho, barra de uso e ações da pasta.
+    HorizontalLayout {
+        spacing: Theme.space-md;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.space-sm;
+            Text { text: root.current.path.to-uppercase(); color: Theme.text-dim; font-size: Theme.font-xs; font-weight: Theme.weight-bold; overflow: elide; }
+            UsageBar { folder: root.current; }
+        }
+        VerticalLayout {
+            alignment: center;
+            more := IconButton { icon: Icons.more; clicked => { folder-actions.show(); } }
+        }
+    }
+    folder-actions := PopupMenu {
+        x: root.width - Theme.menu-width;
+        entries: [
+            { id: "default", label: "Tornar pasta padrão", disabled: root.current.is-default },
+            { id: "open", label: "Abrir pasta" },
+            { separator: true },
+            { id: "remove", label: "Remover pasta", danger: true, disabled: !root.current.removable },
+        ];
+        activated(id) => {
+            if id == "default" { root.make-default(root.view); }
+            else if id == "open" { root.open-folder(root.view); }
+            else if id == "remove" { root.remove-folder(root.view); }
+        }
+    }
+
+    if root.status != "": Text { text: root.status; color: Theme.warning; font-size: Theme.font-sm; wrap: word-wrap; }
+
+    HorizontalLayout {
+        spacing: Theme.space-md;
+        Text { text: "Jogos"; color: Theme.text; font-size: Theme.font-lg; font-weight: Theme.weight-medium; }
+        Text { text: root.games.length; color: Theme.text-dim; font-size: Theme.font-lg; horizontal-stretch: 1; }
+        Text { text: "Maior primeiro"; color: Theme.text-dim; font-size: Theme.font-sm; vertical-alignment: center; }
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            spacing: Theme.space-xs;
+            if root.games.length == 0: Text {
+                text: "Nenhum jogo instalado nesta pasta.";
+                color: Theme.text-dim;
+                font-size: Theme.font-md;
+            }
+            for g in root.games: Rectangle {
+                height: Theme.storage-row-height;
+                border-radius: Theme.radius-sm;
+                background: g.checked ? Theme.accent-soft : row-touch.has-hover ? Theme.hover : transparent;
+                HorizontalLayout {
+                    padding: Theme.space-xs;
+                    padding-right: Theme.space-md;
+                    spacing: Theme.space-md;
+                    Rectangle {
+                        width: self.height * Theme.install-thumb-aspect;
+                        border-radius: Theme.radius-sm;
+                        background: Theme.empty-cover;
+                        clip: true;
+                        Image { width: parent.width; height: parent.height; source: g.icon; image-fit: ImageFit.cover; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: g.title; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-medium; overflow: elide; }
+                        Text { text: g.last-played.to-uppercase(); color: Theme.text-dim; font-size: Theme.font-xs; font-weight: Theme.weight-bold; }
+                    }
+                    Text { text: g.size; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-bold; vertical-alignment: center; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: Theme.checkbox-size;
+                            height: self.width;
+                            border-radius: Theme.radius-sm / 2;
+                            background: g.checked ? Theme.accent-strong : Theme.raised;
+                            if g.checked: Icon { commands: Icons.check; size: Theme.icon-sm; color: Theme.text-on-accent; }
+                        }
+                    }
+                }
+                row-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-game(g.id); } }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-md;
+        if root.confirming: Text {
+            text: "Desinstalar " + root.checked + (root.checked == 1 ? " jogo?" : " jogos?") + " Os arquivos serão apagados.";
+            color: Theme.danger;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: Theme.storage-button-width;
+            height: Theme.control-height;
+            border-radius: Theme.radius-sm;
+            background: root.checked == 0 ? Theme.disabled : un.has-hover ? Theme.danger : Theme.raised;
+            Text {
+                text: root.confirming ? "Confirmar" : "Desinstalar";
+                color: root.checked == 0 ? Theme.text-dim : Theme.text;
+                font-size: Theme.font-md;
+            }
+            un := TouchArea {
+                enabled: root.checked > 0;
+                mouse-cursor: pointer;
+                clicked => {
+                    if root.confirming {
+                        root.uninstall-checked();
+                        root.confirming = false;
+                    } else {
+                        root.confirming = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Janela de configurações com menu lateral, no estilo da Steam.
+export component SettingsDialog inherits Rectangle {
+    in property <[LibraryFolder]> folders;
+    in property <int> view;
+    in property <[LibraryGame]> games;
+    in property <int> checked;
+    in property <string> status;
+    in property <bool> notify-online;
+    in property <bool> auto-claim;
+    in property <bool> auto-update;
+    callback dismissed();
+    callback toggle-auto-update();
+    callback view-folder(index: int);
+    callback add-folder();
+    callback remove-folder(index: int);
+    callback make-default(index: int);
+    callback open-folder(index: int);
+    callback toggle-game(id: string);
+    callback uninstall-checked();
+    callback toggle-notify-online();
+    callback toggle-auto-claim();
+
+    property <string> page: "storage";
+
+    background: Theme.scrim;
+    TouchArea { clicked => { root.dismissed(); } }
+
+    Rectangle {
+        width: min(Theme.settings-width, root.width - 2 * Theme.space-xl);
+        height: min(Theme.settings-height, root.height - 2 * Theme.space-xl);
+        border-radius: Theme.radius-lg;
+        border-width: Theme.hairline;
+        border-color: Theme.border;
+        background: Theme.panel;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: Theme.shadow-blur * 2;
+        clip: true;
+        TouchArea { }
+
+        HorizontalLayout {
+            Rectangle {
+                width: Theme.settings-side-width;
+                background: Theme.sidebar;
+                VerticalLayout {
+                    padding: Theme.space-lg;
+                    spacing: Theme.space-xs;
+                    alignment: start;
+                    Text {
+                        text: "LIGHTNING —\nCONFIGURAÇÕES";
+                        color: Theme.accent;
+                        font-size: Theme.font-lg;
+                        font-weight: Theme.weight-bold;
+                        letter-spacing: Theme.label-tracking;
+                    }
+                    Rectangle { height: Theme.space-lg; }
+                    SideItem { text: "Armazenamento"; icon: Icons.drive; active: root.page == "storage"; clicked => { root.page = "storage"; } }
+                    SideItem { text: "Downloads"; icon: Icons.download; active: root.page == "downloads"; clicked => { root.page = "downloads"; } }
+                    SideItem { text: "Notificações"; icon: Icons.bell; active: root.page == "notices"; clicked => { root.page = "notices"; } }
+                    SideItem { text: "Loja"; icon: Icons.gift; active: root.page == "store"; clicked => { root.page = "store"; } }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: Theme.space-xl;
+                    padding-top: Theme.space-md;
+                    HorizontalLayout {
+                        alignment: end;
+                        IconButton { icon: Icons.close; clicked => { root.dismissed(); } }
+                    }
+                    if root.page == "storage": StoragePage {
+                        vertical-stretch: 1;
+                        folders: root.folders;
+                        view: root.view;
+                        games: root.games;
+                        checked: root.checked;
+                        status: root.status;
+                        view-folder(i) => { root.view-folder(i); }
+                        add-folder => { root.add-folder(); }
+                        remove-folder(i) => { root.remove-folder(i); }
+                        make-default(i) => { root.make-default(i); }
+                        open-folder(i) => { root.open-folder(i); }
+                        toggle-game(id) => { root.toggle-game(id); }
+                        uninstall-checked => { root.uninstall-checked(); }
+                    }
+                    if root.page == "downloads": VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-sm;
+                        Text { text: "Downloads"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+                        ToggleRow {
+                            title: "Atualizar jogos automaticamente";
+                            description: "O launcher confere versões novas ao abrir e a cada 3 horas, e põe as atualizações na fila. Só os arquivos que mudaram são baixados.";
+                            on: root.auto-update;
+                            toggled => { root.toggle-auto-update(); }
+                        }
+                    }
+                    if root.page == "notices": VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-sm;
+                        Text { text: "Notificações"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+                        Text {
+                            text: "Mensagens, pedidos de amizade, jogos grátis e instalações sempre aparecem no sino. Com o launcher fora de foco, também viram notificação do Windows.";
+                            color: Theme.text-dim; font-size: Theme.font-sm; wrap: word-wrap;
+                        }
+                        ToggleRow {
+                            title: "Avisar quando amigos ficarem online";
+                            description: "Pode gerar muitos avisos se você tem muitos amigos.";
+                            on: root.notify-online;
+                            toggled => { root.toggle-notify-online(); }
+                        }
+                    }
+                    if root.page == "store": VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-sm;
+                        Text { text: "Loja"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+                        ToggleRow {
+                            title: "Resgatar jogos grátis automaticamente";
+                            description: "Quando a Epic liberar um jogo grátis que você ainda não tem, o checkout abre sozinho com ele no carrinho. Você só confirma o pedido.";
+                            on: root.auto-claim;
+                            toggled => { root.toggle-auto-claim(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

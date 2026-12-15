@@ -1,0 +1,354 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { StoreItem } from "../models.slint";
+import { Artwork, DiscountBadge, Eyebrow, PriceLine, RoundButton, SectionHeading, Skeleton } from "store-bits.slint";
+
+// Capa vertical: levanta, acende e aproxima a arte no hover; o selo de desconto vaza da borda.
+export component StoreCard inherits Rectangle {
+    in property <StoreItem> item;
+    callback clicked();
+
+    property <bool> lit: touch.has-hover;
+    property <length> cover-height: root.width * Theme.card-aspect;
+    height: root.cover-height + Theme.store-card-meta;
+
+    Rectangle {
+        y: root.lit ? -Theme.card-lift : 0;
+        height: root.cover-height;
+        animate y { duration: Theme.normal; easing: ease-out; }
+
+        Artwork {
+            source: root.item.image;
+            title: root.item.title;
+            zoom: root.lit ? Theme.store-zoom : 1;
+            drop-shadow-color: root.lit ? Theme.glow : Theme.shadow;
+            drop-shadow-blur: Theme.shadow-blur;
+            drop-shadow-offset-y: root.lit ? 0 : Theme.shadow-offset;
+
+            // Véu com o convite, só no hover.
+            Rectangle {
+                background: Theme.cover-veil;
+                opacity: root.lit ? 1 : 0;
+                animate opacity { duration: Theme.normal; }
+                HorizontalLayout {
+                    y: parent.height - self.height - Theme.space-md;
+                    height: self.preferred-height;
+                    alignment: center;
+                    spacing: Theme.space-xs;
+                    Eyebrow { text: "VER DETALHES"; color: Theme.text; vertical-alignment: center; }
+                    Icon { commands: Icons.chevron-right; size: Theme.icon-sm; }
+                }
+            }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: root.lit ? Theme.outline : Theme.hairline;
+                border-color: root.lit ? Theme.focus-ring : Theme.cover-border;
+                animate border-color { duration: Theme.fast; }
+            }
+        }
+
+        if root.item.discount > 0 && !root.item.owned: DiscountBadge {
+            x: -Theme.store-badge-overhang;
+            y: Theme.space-md;
+            percent: root.item.discount;
+            font-size: Theme.font-lg;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: Theme.shadow-blur;
+        }
+        if root.item.owned: Rectangle {
+            x: parent.width - self.width - Theme.space-sm;
+            y: Theme.space-sm;
+            width: Theme.badge-size;
+            height: Theme.badge-size;
+            border-radius: self.width / 2;
+            background: Theme.play;
+            Icon { commands: Icons.check; size: Theme.icon-sm; color: Theme.text-on-accent; }
+        }
+    }
+
+    Text {
+        x: 0;
+        y: root.cover-height + Theme.space-sm;
+        width: root.width;
+        text: root.item.title;
+        color: root.lit ? Theme.text : Theme.text-muted;
+        font-size: Theme.font-md;
+        font-weight: Theme.weight-medium;
+        overflow: elide;
+        animate color { duration: Theme.fast; }
+    }
+    PriceLine {
+        x: 0;
+        y: root.height - self.height;
+        width: root.width;
+        height: self.preferred-height;
+        item: root.item;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Esqueleto de uma capa com as duas linhas de texto.
+export component StoreCardSkeleton inherits Rectangle {
+    property <length> cover-height: root.width * Theme.card-aspect;
+    height: root.cover-height + Theme.store-card-meta;
+    Skeleton { y: 0; height: root.cover-height; border-radius: Theme.radius-lg; }
+    Skeleton { x: 0; y: root.cover-height + Theme.space-md; width: root.width * 0.8; height: Theme.font-sm; }
+    Skeleton { x: 0; y: root.height - self.height; width: root.width * 0.45; height: Theme.font-sm; }
+}
+
+// Marcador de página: pílula no trecho atual, pontos nos demais.
+component Pager inherits VerticalLayout {
+    in property <int> pages;
+    in property <int> page;
+    alignment: center;
+    HorizontalLayout {
+        spacing: Theme.space-xs;
+        for index in root.pages: Rectangle {
+            width: index == root.page ? Theme.store-pager-pill : Theme.store-pager-dot;
+            height: Theme.store-pager-dot;
+            border-radius: self.height / 2;
+            background: index == root.page ? Theme.accent : Theme.border;
+            animate width, background { duration: Theme.normal; easing: ease-out; }
+        }
+    }
+}
+
+// Fileira de capas paginada: as setas deslizam a faixa inteira, uma tela por vez.
+export component CoverShelf inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <[StoreItem]> items;
+    // Largura útil, vinda da página, para não amarrar a conta à própria largura.
+    in property <length> span;
+    callback open(id: string);
+
+    property <int> columns: Theme.cover-columns(root.span, Theme.store-card-width);
+    property <length> card-width: Theme.cover-width(root.span, root.columns);
+    property <length> step: root.card-width + Theme.space-lg;
+    property <length> card-height: root.card-width * Theme.card-aspect + Theme.store-card-meta;
+    property <int> offset;
+    property <int> last: max(0, root.items.length - root.columns);
+    property <int> first: min(root.offset, root.last);
+    // Folga para o hover (elevação, brilho, selo) não ser cortado pela faixa.
+    property <length> bleed: Theme.shadow-blur;
+
+    height: Theme.store-heading-height + Theme.space-md + root.card-height;
+
+    SectionHeading {
+        y: 0;
+        title: root.title;
+        note: root.note;
+        if root.last > 0: Pager {
+            pages: ceil(root.items.length / root.columns);
+            page: ceil(root.first / root.columns);
+        }
+        if root.last > 0: HorizontalLayout {
+            spacing: Theme.space-sm;
+            VerticalLayout {
+                alignment: center;
+                RoundButton {
+                    icon: Icons.chevron-left;
+                    enabled: root.first > 0;
+                    clicked => { root.offset = max(0, root.first - root.columns); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                RoundButton {
+                    icon: Icons.chevron-right;
+                    enabled: root.first < root.last;
+                    clicked => { root.offset = min(root.last, root.first + root.columns); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: -root.bleed;
+        y: Theme.store-heading-height + Theme.space-md - root.bleed;
+        width: root.span + 2 * root.bleed;
+        height: root.card-height + 2 * root.bleed;
+        clip: true;
+
+        Rectangle {
+            x: root.bleed - root.first * root.step;
+            y: root.bleed;
+            width: root.span;
+            height: root.card-height;
+            animate x { duration: Theme.slide; easing: ease-in-out; }
+
+            for item[index] in root.items: StoreCard {
+                x: index * root.step;
+                y: 0;
+                width: root.card-width;
+                item: item;
+                clicked => { root.open(item.id); }
+            }
+        }
+    }
+}
+
+// Fileira de esqueletos, no lugar de uma CoverShelf que ainda carrega.
+export component CoverShelfSkeleton inherits Rectangle {
+    in property <length> span;
+    property <int> columns: Theme.cover-columns(root.span, Theme.store-card-width);
+    property <length> card-width: Theme.cover-width(root.span, root.columns);
+
+    height: Theme.store-heading-height + Theme.space-md + root.card-width * Theme.card-aspect + Theme.store-card-meta;
+    Skeleton {
+        x: 0;
+        y: (Theme.store-heading-height - self.height) / 2;
+        width: Theme.store-card-width;
+        height: Theme.font-xl;
+    }
+    for index in root.columns: StoreCardSkeleton {
+        x: index * (root.card-width + Theme.space-lg);
+        y: Theme.store-heading-height + Theme.space-md;
+        width: root.card-width;
+    }
+}
+
+// Grade de capas (resultados da busca).
+export component CoverGrid inherits Rectangle {
+    in property <[StoreItem]> items;
+    in property <length> span;
+    callback open(id: string);
+
+    property <int> columns: Theme.cover-columns(root.span, Theme.store-card-width);
+    property <length> card-width: Theme.cover-width(root.span, root.columns);
+    property <length> row-height: root.card-width * Theme.card-aspect + Theme.store-card-meta + Theme.space-xl;
+
+    height: ceil(root.items.length / root.columns) * root.row-height;
+    for item[index] in root.items: StoreCard {
+        x: Math.mod(index, root.columns) * (root.card-width + Theme.space-lg);
+        y: floor(index / root.columns) * root.row-height;
+        width: root.card-width;
+        item: item;
+        clicked => { root.open(item.id); }
+    }
+}
+
+// Grade de esqueletos da busca: duas linhas bastam para dizer "está vindo".
+export component CoverGridSkeleton inherits Rectangle {
+    in property <length> span;
+    property <int> columns: Theme.cover-columns(root.span, Theme.store-card-width);
+    property <length> card-width: Theme.cover-width(root.span, root.columns);
+    property <length> row-height: root.card-width * Theme.card-aspect + Theme.store-card-meta + Theme.space-xl;
+
+    height: 2 * root.row-height;
+    for index in 2 * root.columns: StoreCardSkeleton {
+        x: Math.mod(index, root.columns) * (root.card-width + Theme.space-lg);
+        y: floor(index / root.columns) * root.row-height;
+        width: root.card-width;
+    }
+}
+
+// Bloco compacto de lançamento: miniatura da capa, título e preço lado a lado.
+component NewsTile inherits Rectangle {
+    in property <StoreItem> item;
+    callback clicked();
+
+    height: Theme.store-tile-height;
+    border-radius: Theme.radius-lg;
+    border-width: Theme.hairline;
+    border-color: touch.has-hover ? Theme.focus-ring : Theme.border;
+    background: touch.has-hover ? Theme.tile-hover : Theme.tile;
+    clip: true;
+    animate background, border-color { duration: Theme.fast; }
+
+    HorizontalLayout {
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+
+        Artwork {
+            width: root.height / Theme.card-aspect;
+            border-radius: 0;
+            source: root.item.image;
+            zoom: touch.has-hover ? Theme.store-zoom : 1;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.space-xs;
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: Theme.font-lg;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            PriceLine { item: root.item; }
+        }
+        if root.item.discount > 0 && !root.item.owned: VerticalLayout {
+            alignment: center;
+            DiscountBadge { percent: root.item.discount; }
+        }
+        Icon {
+            commands: Icons.chevron-right;
+            size: Theme.icon-sm;
+            color: touch.has-hover ? Theme.text : Theme.text-dim;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Lançamentos em blocos; começa com poucas linhas e abre o resto a pedido.
+export component NewsGrid inherits Rectangle {
+    in property <string> title;
+    in property <[StoreItem]> items;
+    in property <length> span;
+    callback open(id: string);
+
+    property <bool> expanded;
+    property <int> columns: max(1, floor((root.span + Theme.space-md) / (Theme.store-tile-min-width + Theme.space-md)));
+    property <length> tile-width: (root.span + Theme.space-md) / root.columns - Theme.space-md;
+    property <int> teaser: root.columns * Theme.store-tile-rows;
+    property <int> shown: root.expanded ? root.items.length : min(root.items.length, root.teaser);
+    property <length> row-height: Theme.store-tile-height + Theme.space-md;
+
+    height: Theme.store-heading-height + Theme.space-md + ceil(root.shown / root.columns) * root.row-height - Theme.space-md;
+
+    SectionHeading {
+        y: 0;
+        title: root.title;
+        note: root.items.length + " jogos";
+        if root.items.length > root.teaser: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: toggle-label.preferred-width + 2 * Theme.space-md;
+                height: Theme.chip-height;
+                border-radius: self.height / 2;
+                border-width: Theme.hairline;
+                border-color: toggle.has-hover ? Theme.focus-ring : Theme.border;
+                background: toggle.has-hover ? Theme.tile-hover : Theme.tile;
+                animate background, border-color { duration: Theme.fast; }
+                toggle-label := Text {
+                    text: root.expanded ? "Mostrar menos" : "Ver todos";
+                    color: Theme.text;
+                    font-size: Theme.font-sm;
+                }
+                toggle := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.expanded = !root.expanded; }
+                }
+            }
+        }
+    }
+
+    for item[index] in root.items: NewsTile {
+        visible: index < root.shown;
+        x: Math.mod(index, root.columns) * (root.tile-width + Theme.space-md);
+        y: Theme.store-heading-height + Theme.space-md + floor(index / root.columns) * root.row-height;
+        width: root.tile-width;
+        item: item;
+        clicked => { root.open(item.id); }
+    }
+}

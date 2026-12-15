@@ -37,3 +37,15 @@ pub fn decode_cover(path: &Path) -> Option<CoverPixels> {
 pub fn decode_hero(path: &Path) -> Option<Pixels> {
     Some(to_pixels(&load(path)?.thumbnail(HERO_SIZE.0, HERO_SIZE.1)))
 }
+
+/// Imagem larga dos cards de destaque da loja.
+const WIDE_SIZE: (u32, u32) = (1280, 720);
+
+pub fn decode_wide(path: &Path) -> Option<Pixels> {
+    Some(to_pixels(&load(path)?.thumbnail(WIDE_SIZE.0, WIDE_SIZE.1)))
+}
+
+/// Capa vertical da loja, no mesmo tamanho das capas da biblioteca.
+pub fn decode_tall(path: &Path) -> Option<Pixels> {
+    Some(to_pixels(&load(path)?.thumbnail(COVER_SIZE.0, COVER_SIZE.1)))
+}

@@ -22,10 +22,106 @@ export struct GameDetails {
     hero: image,
     installed: bool,
     installing: bool,
+    // Saiu versão nova na Epic / a atualização já está na fila.
+    update-available: bool,
+    update-queued: bool,
 }
 
 export struct DownloadJob {
     active: bool,
     id: string,
     title: string,
+}
+
+// Amigo na lista social. `status`: "playing", "online", "away" ou "offline".
+export struct FriendItem {
+    id: string,
+    name: string,
+    status: string,
+    activity: string,
+    unread: int,
+}
+
+// Uma mensagem da conversa aberta; `mine` diz se fui eu que enviei.
+export struct ChatLine {
+    mine: bool,
+    text: string,
+}
+
+// Jogo na loja nativa. `badge` traz a data da promoção grátis; `discount` é em %.
+export struct StoreItem {
+    id: string,
+    title: string,
+    image: image,
+    price: string,
+    original: string,
+    discount: int,
+    badge: string,
+    free-now: bool,
+    upcoming: bool,
+    owned: bool,
+}
+
+// Página de um jogo da loja; o texto chega depois, do CMS da Epic.
+export struct StoreDetail {
+    item: StoreItem,
+    description: string,
+    developer: string,
+    publisher: string,
+    loading: bool,
+}
+
+// Aviso da central de notificações. `icon`: message, request, online, free, installed, error.
+export struct NoticeItem {
+    id: int,
+    icon: string,
+    title: string,
+    body: string,
+    read: bool,
+}
+
+// Pasta de biblioteca (página Armazenamento). As frações são do disco inteiro.
+export struct LibraryFolder {
+    path: string,
+    drive: string,
+    free: string,
+    free-text: string,
+    other-text: string,
+    used: float,
+    games-share: float,
+    other-share: float,
+    is-default: bool,
+    games: int,
+    size: string,
+    removable: bool,
+    // O jogo aberto cabe no espaço livre desta pasta.
+    fits: bool,
+}
+
+// Jogo instalado numa pasta de biblioteca.
+export struct LibraryGame {
+    id: string,
+    title: string,
+    icon: image,
+    last-played: string,
+    size: string,
+    checked: bool,
+}
+
+// Jogo esperando na fila de downloads.
+export struct QueueItem {
+    id: string,
+    title: string,
+    image: image,
+    detail: string,
+}
+
+// Download que já terminou (com sucesso ou não).
+export struct DoneItem {
+    id: string,
+    title: string,
+    image: image,
+    ok: bool,
+    installed: bool,
+    detail: string,
 }

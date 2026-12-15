@@ -49,9 +49,13 @@ export global Theme {
     out property <length> font-lg: 15px;
     out property <length> font-xl: 19px;
     out property <length> font-hero: 34px;
+    out property <length> font-display: 27px;
+    out property <length> font-price: 30px;
+    out property <length> eyebrow-tracking: 1.3px;
     out property <length> label-tracking: 0.2px;
     out property <int> weight-medium: 600;
     out property <int> weight-bold: 650;
+    out property <int> weight-heavy: 800;
 
     // Espaçamentos.
     out property <length> space-xs: 4px;
@@ -72,6 +76,8 @@ export global Theme {
     // Animações.
     out property <duration> fast: 90ms;
     out property <duration> normal: 180ms;
+    out property <duration> slow: 340ms;
+    out property <duration> slide: 460ms;
 
     // Controles.
     out property <length> control-height: 32px;
@@ -138,6 +144,112 @@ export global Theme {
     out property <length> sub-tabs-height: 40px;
     out property <length> page-progress-width: 420px;
     out property <length> install-dir-width: 420px;
+
+    // Amigos e chat.
+    out property <length> friends-width: 300px;
+    out property <length> presence-dot: 10px;
+    out property <length> friend-row-height: 46px;
+    out property <length> bubble-max-width: 220px;
+    out property <color> presence-online: #3fcf6f;
+    out property <color> presence-playing: accent;
+    out property <color> presence-away: #f0b44c;
+    out property <color> presence-offline: #5d6b7c;
+    out property <color> bubble-mine: accent-strong;
+    out property <color> bubble-theirs: raised;
+
+    // Loja: medidas.
+    out property <length> store-card-width: 132px;
+    out property <length> store-card-meta: 52px;
+    out property <float> store-wide-aspect: 0.5625;
+    out property <float> store-zoom: 1.06;
+    out property <length> store-badge-overhang: 5px;
+    out property <length> store-compact-width: 920px;
+    out property <length> store-search-width: 300px;
+    out property <length> store-heading-height: 36px;
+    out property <length> store-round-button: 30px;
+    out property <length> store-pager-dot: 6px;
+    out property <length> store-pager-pill: 18px;
+    // Destaque do topo (jogos grátis).
+    out property <float> store-hero-aspect: 0.4;
+    out property <length> store-hero-min: 260px;
+    out property <length> store-hero-max: 520px;
+    // Fração máxima da altura da loja que o destaque ocupa, para sobrar espaço às fileiras.
+    out property <float> store-hero-height-share: 0.55;
+    out property <float> store-hero-art-share: 0.6;
+    out property <float> store-hero-overlap: 0.22;
+    out property <length> store-thumb-width: 116px;
+    out property <length> store-thumb-tight: 72px;
+    out property <length> store-hero-tight: 560px;
+    out property <length> store-live-dot: 8px;
+    out property <duration> store-hero-dwell: 9s;
+    out property <duration> pulse-period: 1800ms;
+    // Lançamentos em blocos compactos.
+    out property <length> store-tile-min-width: 280px;
+    out property <length> store-tile-height: 92px;
+    out property <int> store-tile-rows: 2;
+    // Página do jogo na loja.
+    out property <length> store-detail-width: 860px;
+    out property <length> store-detail-height: 640px;
+    out property <length> store-detail-max-width: 1240px;
+    out property <float> store-detail-width-share: 0.82;
+    out property <float> store-detail-height-share: 0.9;
+    out property <length> store-detail-split: 640px;
+    out property <float> store-detail-art-aspect: 0.4;
+    out property <float> store-detail-art-share: 0.56;
+    out property <length> store-buybox-width: 272px;
+    // Estados vazios e esqueletos de carregamento.
+    out property <length> empty-badge-size: 72px;
+    out property <length> empty-icon-size: 30px;
+    out property <length> empty-text-width: 380px;
+    out property <length> skeleton-band: 220px;
+    out property <duration> skeleton-period: 1500ms;
+    out property <color> skeleton: #ffffff0e;
+    out property <brush> skeleton-sheen: @linear-gradient(90deg, #ffffff00 0%, #ffffff16 50%, #ffffff00 100%);
+    // Loja: cores.
+    out property <color> discount: #4fd67a;
+    out property <color> discount-ink: #04260f;
+    out property <color> free: #2394ff;
+    out property <color> free-ink: #8ecbff;
+    out property <color> live: #57e08c;
+    out property <color> owned: presence-online;
+    out property <color> danger-soft: #f0727226;
+    out property <color> tile: #ffffff0b;
+    out property <color> tile-hover: #ffffff17;
+    out property <color> thumb-veil: #07111e99;
+    out property <brush> cover-veil: @linear-gradient(180deg, #050c1600 40%, #050c16f0 100%);
+    out property <brush> store-hero-surface: @linear-gradient(90deg, #1b3b69 0%, #11243f 22%, #0c1a2b 40%, #0c1a2b 100%);
+    out property <brush> store-hero-fade: @linear-gradient(90deg, #0c1a2b 0%, #0c1a2bd9 20%, #0c1a2b00 68%);
+    out property <brush> store-hero-floor: @linear-gradient(180deg, #0c1a2b00 45%, #0c1a2bc8 100%);
+    out property <color> store-sheet: #122134;
+    out property <brush> store-sheet-fade: @linear-gradient(180deg, #12213400 20%, #122134b8 68%, #122134 100%);
+
+    // Janela sem moldura: botões próprios e bordas de redimensionar.
+    out property <length> window-button-width: 46px;
+    out property <length> resize-border: 6px;
+    out property <color> window-close-hover: #e81123;
+
+    // Central de notificações.
+    out property <length> notices-width: 340px;
+    out property <length> notices-max-height: 420px;
+
+    // Configurações e janela Instalar (no estilo da Steam).
+    out property <color> warning: #f2b632;
+    out property <length> settings-width: 900px;
+    out property <length> settings-height: 620px;
+    out property <length> settings-side-width: 230px;
+    out property <length> switch-width: 40px;
+    out property <length> switch-height: 22px;
+    out property <length> storage-row-height: 54px;
+    out property <length> storage-button-width: 140px;
+    out property <length> checkbox-size: 18px;
+    out property <length> install-dialog-width: 540px;
+    out property <length> install-choice-height: 50px;
+    out property <length> install-game-height: 64px;
+    out property <float> install-thumb-aspect: 2.1;
+
+    // Tela de downloads.
+    out property <length> download-banner-height: 260px;
+    out property <length> download-thumb-width: 160px;
 
     // Login.
     out property <length> login-card-width: 440px;

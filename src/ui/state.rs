@@ -31,6 +31,22 @@ pub enum Msg {
     StoreUrl(String),
     /// O site da loja pediu ao launcher para instalar ou abrir um jogo.
     LauncherLink(String),
+    Friends(Result<crate::social::FriendList, String>),
+    /// Resultado de aceitar, recusar ou enviar um pedido; `Ok` traz o aviso a mostrar.
+    FriendAnswered(Result<String, String>),
+    Social(crate::social::Event),
+    /// Resposta de uma consulta GraphQL da loja (id da consulta, JSON).
+    StoreGraphql(u64, Result<String, String>),
+    StoreFree(Result<Vec<crate::storefront::Offer>, String>),
+    /// Resultado da checagem automática dos grátis (resgate automático ligado).
+    AutoClaimFree(Result<Vec<crate::storefront::Offer>, String>),
+    /// Uma notificação do Windows foi clicada (id do aviso).
+    NoticeClicked(u64),
+    /// Versões atuais dos jogos na Epic (para achar atualizações).
+    Updates(Result<std::collections::HashMap<String, String>, String>),
+    StoreProduct(String, Result<crate::storefront::Product, String>),
+    StoreImage(String, super::storefront::Shape, super::images::Pixels),
+    ChatHistory(String, Result<Vec<(bool, String)>, String>),
     Error(String),
 }
 
@@ -57,8 +73,6 @@ pub struct State {
     pub covers: HashMap<String, Image>,
     pub heroes: HashMap<String, Image>,
     pub last_played: LastPlayed,
-    /// Pasta sugerida para o jogo recém-aberto, ainda não copiada para a janela.
-    pub pending_install_dir: Option<String>,
     pub busy: u32,
     pub status: String,
     pub models: Models,
@@ -67,6 +81,21 @@ pub struct State {
     pub store_open: bool,
     /// Jogo a abrir assim que a biblioteca terminar de atualizar.
     pub open_after_refresh: Option<String>,
+    pub social: super::social::Social,
+    pub storefront: super::storefront::Storefront,
+    pub settings: crate::settings::Settings,
+    /// Última checagem automática dos jogos grátis.
+    pub free_checked: Option<std::time::Instant>,
+    pub notices: super::notices::Notices,
+    /// A janela está em foco; fora de foco, os avisos também vão para o Windows.
+    pub window_focused: bool,
+    /// Um aviso foi clicado: trazer a janela para a frente no próximo ciclo.
+    pub raise_window: bool,
+    pub libraries: super::libraries::Libraries,
+    pub downloads: super::downloads::Downloads,
+    /// Jogos instalados com versão nova na Epic.
+    pub updates: std::collections::HashSet<String>,
+    pub updates_checked: Option<std::time::Instant>,
 }
 
 impl State {
@@ -85,7 +114,6 @@ impl State {
             covers: HashMap::new(),
             heroes: HashMap::new(),
             last_played: LastPlayed::load(),
-            pending_install_dir: None,
             busy: 0,
             status: String::new(),
             models: Models::default(),
@@ -93,6 +121,17 @@ impl State {
             store: Store::new(tx.clone()),
             open_after_refresh: None,
             store_open: false,
+            social: Default::default(),
+            storefront: Default::default(),
+            settings: crate::settings::Settings::load(),
+            free_checked: None,
+            notices: Default::default(),
+            window_focused: true,
+            raise_window: false,
+            libraries: Default::default(),
+            downloads: Default::default(),
+            updates: Default::default(),
+            updates_checked: None,
         }
     }
 
@@ -134,17 +173,23 @@ impl State {
 
     pub fn open_game(&mut self, app: &str) {
         self.store_open = false;
+        self.storefront.web = false;
+        self.downloads.page_open = false;
         if self.selected.as_deref() == Some(app) {
             return;
         }
-        let Some(game) = self.game(app) else { return };
-        self.pending_install_dir = Some(install::default_dir(game).display().to_string());
+        if self.game(app).is_none() {
+            return;
+        }
+        self.reset_install_target();
         self.selected = Some(app.to_string());
         self.load_selected_hero();
     }
 
     pub fn go_home(&mut self) {
+        self.downloads.page_open = false;
         self.store_open = false;
+        self.storefront.web = false;
         self.selected = None;
     }
 

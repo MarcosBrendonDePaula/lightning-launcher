@@ -1,0 +1,39 @@
+//! Preferências do usuário, salvas em `settings.json` na pasta de dados.
+
+use crate::epic::data_dir;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct Settings {
+    /// Abre sozinho o checkout dos jogos grátis da semana que ainda não estão na conta.
+    pub auto_claim_free: bool,
+    /// Ofertas grátis já oferecidas, para não abrir o mesmo checkout de novo.
+    pub offered_free: BTreeSet<String>,
+    /// Avisar quando um amigo fica online (desligado por padrão: pode incomodar).
+    pub notify_friend_online: bool,
+    /// Jogos grátis já avisados, para não repetir o aviso.
+    pub notified_free: BTreeSet<String>,
+    /// Pastas de biblioteca onde os jogos são instalados (vazio = ~/Games).
+    pub library_folders: Vec<String>,
+    /// Pasta padrão para novas instalações.
+    pub default_library: String,
+    /// Atualizações só por clique; o padrão (false) é atualizar sozinho, como na Steam.
+    pub manual_updates: bool,
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        std::fs::read_to_string(data_dir().join("settings.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(data_dir().join("settings.json"), json);
+        }
+    }
+}

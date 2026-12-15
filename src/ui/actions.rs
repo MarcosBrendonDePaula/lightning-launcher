@@ -1,11 +1,8 @@
 //! O que o usuário pode pedir: cada ação valida o estado e chama o backend.
 
 use super::state::{Msg, State};
-use super::store;
 use crate::{epic, install};
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
 
 pub fn open_login_page() {
     let _ = open::that(epic::login_url());
@@ -20,22 +17,10 @@ impl State {
         });
     }
 
-    /// Abre a aba LOJA; na primeira vez gera o código que loga o site na conta.
-    pub fn open_store(&mut self) {
-        self.store_open = true;
-        if self.store.is_loaded() {
-            return;
-        }
-        let Some(session) = self.session.clone() else { return };
-        self.spawn(move || match epic::exchange_code(&session) {
-            Ok(code) => Msg::StoreUrl(store::login_url(&code)),
-            Err(e) => Msg::Error(e),
-        });
-    }
-
     pub fn logout(&mut self) {
         self.store_open = false;
         self.store.unload();
+        self.stop_social();
         epic::logout();
         self.session = None;
         self.games.clear();
@@ -57,18 +42,10 @@ impl State {
     }
 
     /// Instala o jogo aberto na pasta escolhida; só uma instalação por vez.
-    pub fn install_selected(&mut self, dir: PathBuf) {
-        let (Some(session), Some(game)) = (self.session.clone(), self.selected_game().cloned()) else { return };
-        if self.job.is_some() {
-            return;
-        }
-        let progress = Arc::new(install::Progress::default());
-        self.job = Some((game.app_name.clone(), progress.clone()));
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let result = install::install(&session, &game, &dir, &progress);
-            let _ = tx.send(Msg::InstallDone(game.app_name.clone(), result));
-        });
+    /// Instala o jogo aberto na pasta de biblioteca escolhida no seletor.
+    pub fn install_selected(&mut self) {
+        let (Some(game), Some(dir)) = (self.selected_game().cloned(), self.install_target()) else { return };
+        self.enqueue_install(game.app_name, dir);
     }
 
     pub fn cancel_install(&self) {

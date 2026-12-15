@@ -1,0 +1,385 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { ChatLine, FriendItem } from "../models.slint";
+import { IconButton } from "../components/buttons.slint";
+import { TextField } from "../components/text-field.slint";
+
+// Bolinha colorida da presença.
+component PresenceDot inherits Rectangle {
+    in property <string> status;
+    width: Theme.presence-dot;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.status == "playing" ? Theme.presence-playing
+        : root.status == "online" ? Theme.presence-online
+        : root.status == "away" ? Theme.presence-away
+        : Theme.presence-offline;
+}
+
+// Avatar genérico com a presença no canto.
+component Avatar inherits Rectangle {
+    in property <string> status;
+    width: Theme.avatar-size;
+    height: self.width;
+    Rectangle {
+        border-radius: self.width / 2;
+        background: Theme.empty-cover;
+        border-width: Theme.hairline;
+        border-color: Theme.cover-border;
+        Icon { commands: Icons.user; size: Theme.icon-sm; color: Theme.focus-ring; }
+    }
+    PresenceDot {
+        x: parent.width - self.width + 2px;
+        y: parent.height - self.height + 2px;
+        status: root.status;
+        border-width: 2px;
+        border-color: Theme.base;
+    }
+}
+
+// Linha da lista de amigos.
+component FriendRow inherits Rectangle {
+    in property <FriendItem> friend;
+    callback clicked();
+
+    height: Theme.friend-row-height;
+    border-radius: Theme.radius-md;
+    background: touch.has-hover ? Theme.hover : transparent;
+    opacity: root.friend.status == "offline" ? 0.6 : 1.0;
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+        VerticalLayout {
+            alignment: center;
+            Avatar { status: root.friend.status; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.friend.name;
+                color: Theme.text;
+                font-size: Theme.font-md;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            Text {
+                text: root.friend.activity;
+                color: root.friend.status == "playing" ? Theme.focus-ring : Theme.text-dim;
+                font-size: Theme.font-sm;
+                overflow: elide;
+            }
+        }
+        if root.friend.unread > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                min-width: Theme.badge-size;
+                height: Theme.badge-size;
+                border-radius: self.height / 2;
+                background: Theme.accent;
+                Text {
+                    text: root.friend.unread > 99 ? "99+" : root.friend.unread;
+                    color: Theme.text-on-accent;
+                    font-size: Theme.font-xs;
+                    font-weight: Theme.weight-bold;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Pedido de amizade: recebido (aceitar e recusar) ou enviado (só cancelar).
+component RequestRow inherits Rectangle {
+    in property <FriendItem> friend;
+    in property <bool> sent;
+    callback answer(accept: bool);
+
+    height: Theme.friend-row-height;
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-sm;
+        spacing: Theme.space-sm;
+        VerticalLayout {
+            alignment: center;
+            Avatar { status: "offline"; }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.friend.name;
+            color: Theme.text;
+            font-size: Theme.font-md;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.sent: Text {
+            text: "Aguardando";
+            color: Theme.text-dim;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+        }
+        if !root.sent: IconButton { icon: Icons.check; clicked => { root.answer(true); } }
+        IconButton { icon: Icons.close; clicked => { root.answer(false); } }
+    }
+}
+
+component SectionHeader inherits Text {
+    color: Theme.text-dim;
+    font-size: Theme.font-xs;
+    font-weight: Theme.weight-bold;
+    letter-spacing: Theme.label-tracking;
+}
+
+// Conversa com um amigo.
+component ChatView inherits VerticalLayout {
+    in property <FriendItem> friend;
+    in property <[ChatLine]> lines;
+    in property <bool> connected;
+    callback back();
+    callback send(text: string);
+
+    // Cabeçalho com voltar, avatar e presença.
+    Rectangle {
+        height: Theme.friend-row-height + Theme.space-sm;
+        HorizontalLayout {
+            padding-left: Theme.space-xs;
+            padding-right: Theme.space-md;
+            spacing: Theme.space-sm;
+            IconButton { icon: Icons.chevron-left; clicked => { root.back(); } }
+            VerticalLayout {
+                alignment: center;
+                Avatar { status: root.friend.status; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.friend.name;
+                    color: Theme.text;
+                    font-size: Theme.font-lg;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.friend.activity;
+                    color: Theme.text-dim;
+                    font-size: Theme.font-sm;
+                    overflow: elide;
+                }
+            }
+        }
+        Rectangle {
+            y: parent.height - self.height;
+            height: Theme.hairline;
+            background: Theme.border;
+        }
+    }
+
+    // Mensagens, sempre rolando para a mais recente.
+    messages := Flickable {
+        vertical-stretch: 1;
+        content-height: max(self.height, column.preferred-height);
+        changed content-height => {
+            self.content-y = min(0px, self.height - self.content-height);
+        }
+
+        column := VerticalLayout {
+            width: parent.width;
+            height: parent.content-height;
+            alignment: end;
+            padding: Theme.space-md;
+            spacing: Theme.space-sm;
+
+            if root.lines.length == 0: Text {
+                text: "Nenhuma mensagem ainda. Diga oi!";
+                color: Theme.text-dim;
+                font-size: Theme.font-sm;
+                horizontal-alignment: center;
+            }
+
+            for line in root.lines: HorizontalLayout {
+                alignment: line.mine ? end : start;
+                Rectangle {
+                    max-width: Theme.bubble-max-width;
+                    border-radius: Theme.radius-lg;
+                    background: line.mine ? Theme.bubble-mine : Theme.bubble-theirs;
+                    HorizontalLayout {
+                        padding-left: Theme.space-md;
+                        padding-right: Theme.space-md;
+                        padding-top: Theme.space-sm;
+                        padding-bottom: Theme.space-sm;
+                        Text {
+                            text: line.text;
+                            wrap: word-wrap;
+                            color: line.mine ? Theme.text-on-accent : Theme.text;
+                            font-size: Theme.font-md;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-sm;
+        input := TextField {
+            placeholder: root.connected ? "Mensagem para " + root.friend.name : "Chat desconectado";
+            accepted(text) => {
+                root.send(text);
+                self.text = "";
+            }
+        }
+        IconButton {
+            icon: Icons.send;
+            enabled: root.connected && input.text != "";
+            clicked => {
+                root.send(input.text);
+                input.text = "";
+            }
+        }
+    }
+}
+
+// Painel lateral direito: lista de amigos ou, com um amigo escolhido, a conversa.
+export component FriendsPanel inherits Rectangle {
+    in property <[FriendItem]> friends;
+    in property <[FriendItem]> requests;
+    in property <[FriendItem]> sent;
+    in property <int> online-count;
+    in property <bool> connected;
+    in property <string> status;
+    in property <bool> chat-open;
+    in property <FriendItem> chat-friend;
+    in property <[ChatLine]> chat-lines;
+    callback refresh();
+    callback close();
+    callback open-chat(id: string);
+    callback close-chat();
+    callback send-chat(text: string);
+    callback answer-request(id: string, accept: bool);
+    callback add-friend(name: string);
+
+    background: Theme.sidebar;
+
+    Rectangle {
+        x: 0;
+        width: Theme.hairline;
+        background: Theme.border;
+    }
+
+    if root.chat-open: ChatView {
+        friend: root.chat-friend;
+        lines: root.chat-lines;
+        connected: root.connected;
+        back => { root.close-chat(); }
+        send(text) => { root.send-chat(text); }
+    }
+
+    if !root.chat-open: VerticalLayout {
+        padding-top: Theme.space-md;
+        spacing: Theme.space-sm;
+
+        HorizontalLayout {
+            padding-left: Theme.space-lg;
+            padding-right: Theme.space-sm;
+            spacing: Theme.space-xs;
+            Text {
+                horizontal-stretch: 1;
+                text: "AMIGOS";
+                color: Theme.text;
+                font-size: Theme.font-lg;
+                font-weight: Theme.weight-bold;
+                letter-spacing: Theme.label-tracking;
+                vertical-alignment: center;
+            }
+            IconButton { icon: Icons.refresh; clicked => { root.refresh(); } }
+            IconButton { icon: Icons.close; clicked => { root.close(); } }
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.space-lg;
+            padding-right: Theme.space-lg;
+            spacing: Theme.space-sm;
+            add := TextField {
+                placeholder: "Adicionar amigo pelo nome";
+                icon: Icons.search;
+                accepted(text) => {
+                    root.add-friend(text);
+                    self.text = "";
+                }
+            }
+            IconButton {
+                icon: Icons.check;
+                enabled: add.text != "";
+                clicked => {
+                    root.add-friend(add.text);
+                    add.text = "";
+                }
+            }
+        }
+
+        if root.status != "": HorizontalLayout {
+            padding-left: Theme.space-lg;
+            padding-right: Theme.space-lg;
+            Text {
+                text: root.status;
+                color: Theme.text-dim;
+                font-size: Theme.font-sm;
+                wrap: word-wrap;
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            list := VerticalLayout {
+                alignment: start;
+                padding-left: Theme.space-sm;
+                padding-right: Theme.space-sm;
+
+                if root.requests.length > 0: SectionHeader {
+                    height: Theme.shelf-heading-height;
+                    vertical-alignment: center;
+                    text: "PEDIDOS DE AMIZADE (" + root.requests.length + ")";
+                }
+                for request in root.requests: RequestRow {
+                    friend: request;
+                    answer(accept) => { root.answer-request(request.id, accept); }
+                }
+
+                if root.sent.length > 0: SectionHeader {
+                    height: Theme.shelf-heading-height;
+                    vertical-alignment: center;
+                    text: "PEDIDOS ENVIADOS (" + root.sent.length + ")";
+                }
+                for request in root.sent: RequestRow {
+                    friend: request;
+                    sent: true;
+                    answer(accept) => { root.answer-request(request.id, false); }
+                }
+
+                SectionHeader {
+                    height: Theme.shelf-heading-height;
+                    vertical-alignment: center;
+                    text: "ONLINE (" + root.online-count + ") · TOTAL " + root.friends.length;
+                }
+                for friend in root.friends: FriendRow {
+                    friend: friend;
+                    clicked => { root.open-chat(friend.id); }
+                }
+                if root.friends.length == 0: Text {
+                    text: "Nenhum amigo para mostrar.";
+                    color: Theme.text-dim;
+                    font-size: Theme.font-sm;
+                }
+            }
+        }
+    }
+}

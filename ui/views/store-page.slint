@@ -1,0 +1,282 @@
+import { ScrollView, Spinner } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { StoreDetail, StoreItem } from "../models.slint";
+import { BigButton, GhostButton, IconButton } from "../components/buttons.slint";
+import { TextField } from "../components/text-field.slint";
+import { Eyebrow } from "../components/store-bits.slint";
+import { StoreHero, StoreHeroSkeleton } from "../components/store-hero.slint";
+import { CoverGrid, CoverGridSkeleton, CoverShelf, CoverShelfSkeleton, NewsGrid } from "../components/store-shelf.slint";
+import { StoreDetailSheet } from "store-detail.slint";
+
+// Estado vazio: ícone num disco, uma frase direta e a saída.
+component EmptyState inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> hint;
+    in property <string> action;
+    callback acted();
+    alignment: center;
+    spacing: Theme.space-md;
+
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: Theme.empty-badge-size;
+            height: Theme.empty-badge-size;
+            border-radius: self.width / 2;
+            border-width: Theme.hairline;
+            border-color: Theme.border;
+            background: Theme.accent-soft;
+            Icon { commands: root.icon; size: Theme.empty-icon-size; color: Theme.free-ink; }
+        }
+    }
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.font-xl;
+        font-weight: Theme.weight-bold;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            width: min(Theme.empty-text-width, root.width - 2 * Theme.space-xl);
+            text: root.hint;
+            color: Theme.text-dim;
+            font-size: Theme.font-md;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if root.action != "": HorizontalLayout {
+        alignment: center;
+        padding-top: Theme.space-sm;
+        GhostButton { text: root.action; clicked => { root.acted(); } }
+    }
+}
+
+// Loja nativa: destaque dos grátis, promoções em fileira, lançamentos em blocos e busca.
+export component StorePage inherits Rectangle {
+    in property <[StoreItem]> free;
+    in property <[StoreItem]> deals;
+    in property <[StoreItem]> news;
+    in property <[StoreItem]> results;
+    in property <string> query;
+    in property <bool> loading;
+    in property <string> status;
+    in property <bool> detail-open;
+    in property <StoreDetail> detail;
+    callback search(text: string);
+    callback open-item(id: string);
+    callback close-item();
+    callback checkout(id: string);
+    callback refresh();
+
+    // Largura útil das seções; elas fazem a conta de colunas a partir daqui.
+    property <length> span: root.width - 2 * Theme.home-margin;
+    property <bool> compact: root.width < Theme.store-compact-width;
+    property <bool> searching: root.query != "";
+    property <bool> blank: root.free.length == 0 && root.deals.length == 0 && root.news.length == 0;
+
+    function clear-search() {
+        field.text = "";
+        root.search("");
+    }
+
+    background: Theme.backdrop(self.width, self.height);
+
+    VerticalLayout {
+        // Com posição fixa, o conteúdo não dita o tamanho da página (e `span` pode ler a largura).
+        x: 0;
+        y: 0;
+        padding-top: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        HorizontalLayout {
+            padding-left: Theme.home-margin;
+            padding-right: Theme.home-margin;
+            spacing: Theme.space-md;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Eyebrow {
+                    text: root.searching ? "RESULTADOS DA BUSCA"
+                        : root.blank ? "LOJA"
+                        : root.loading && root.deals.length == 0 ? "ARRUMANDO A VITRINE…"
+                        : root.free.length + " GRÁTIS  ·  " + root.deals.length + " PROMOÇÕES  ·  " + root.news.length + " LANÇAMENTOS";
+                    color: Theme.free-ink;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.searching ? "“" + root.query + "”" : "Vitrine";
+                    color: Theme.text;
+                    font-size: Theme.font-heading;
+                    font-weight: Theme.weight-heavy;
+                    overflow: elide;
+                }
+            }
+            if root.loading: VerticalLayout {
+                alignment: center;
+                Spinner { width: Theme.spinner-size; height: Theme.spinner-size; indeterminate: true; }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                width: min(Theme.store-search-width, root.span / 2);
+                field := TextField {
+                    width: parent.width;
+                    placeholder: "Buscar na loja";
+                    icon: Icons.search;
+                    clearable: true;
+                    accepted(text) => { root.search(text); }
+                    edited(text) => {
+                        if text == "" { root.search(""); }
+                    }
+                }
+            }
+            IconButton { icon: Icons.refresh; clicked => { root.refresh(); } }
+        }
+
+        // Aviso de erro vindo do Rust, com a saída ao lado.
+        if root.status != "": HorizontalLayout {
+            padding-left: Theme.home-margin;
+            padding-right: Theme.home-margin;
+            Rectangle {
+                border-radius: Theme.radius-md;
+                border-width: Theme.hairline;
+                border-color: Theme.danger;
+                background: Theme.danger-soft;
+                HorizontalLayout {
+                    padding: Theme.space-sm;
+                    padding-left: Theme.space-md;
+                    spacing: Theme.space-md;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.status;
+                        color: Theme.text;
+                        font-size: Theme.font-md;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    GhostButton { text: "Tentar de novo"; clicked => { root.refresh(); } }
+                }
+            }
+        }
+
+        // Vitrine.
+        if !root.searching && !root.blank: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding-left: Theme.home-margin;
+                padding-right: Theme.home-margin;
+                padding-top: Theme.space-xs;
+                padding-bottom: Theme.space-xxl;
+                spacing: Theme.space-xl;
+
+                if root.free.length > 0: StoreHero {
+                    height: clamp(min(root.span * Theme.store-hero-aspect, root.height * Theme.store-hero-height-share), Theme.store-hero-min, Theme.store-hero-max);
+                    items: root.free;
+                    compact: root.compact;
+                    tight: root.span < Theme.store-hero-tight;
+                    open(id) => { root.open-item(id); }
+                    checkout(id) => { root.checkout(id); }
+                }
+                // Os grátis chegam antes; o resto da vitrine entra como esqueleto.
+                if root.deals.length == 0 && root.loading: CoverShelfSkeleton { span: root.span; }
+                if root.deals.length > 0: CoverShelf {
+                    title: "Promoções";
+                    note: root.deals.length + " ofertas";
+                    items: root.deals;
+                    span: root.span;
+                    open(id) => { root.open-item(id); }
+                }
+                if root.news.length > 0: NewsGrid {
+                    title: "Lançamentos";
+                    items: root.news;
+                    span: root.span;
+                    open(id) => { root.open-item(id); }
+                }
+            }
+        }
+
+        // Primeira carga: esqueleto com a mesma silhueta da vitrine.
+        if !root.searching && root.blank && root.loading: Rectangle {
+            // Posição absoluta e recorte: o esqueleto não pode ditar a altura mínima da janela.
+            vertical-stretch: 1;
+            clip: true;
+            property <length> hero-height: clamp(min(root.span * Theme.store-hero-aspect, root.height * Theme.store-hero-height-share), Theme.store-hero-min, Theme.store-hero-max);
+            StoreHeroSkeleton {
+                x: Theme.home-margin;
+                y: Theme.space-xs;
+                width: root.span;
+                height: parent.hero-height;
+            }
+            CoverShelfSkeleton {
+                x: Theme.home-margin;
+                y: Theme.space-xs + parent.hero-height + Theme.space-xl;
+                width: root.span;
+                span: root.span;
+            }
+        }
+
+        if !root.searching && root.blank && !root.loading: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.refresh;
+            title: "A vitrine não chegou";
+            hint: "Não deu para carregar as ofertas agora. Confira a conexão e tente outra vez.";
+            action: "Recarregar a loja";
+            acted => { root.refresh(); }
+        }
+
+        // Busca.
+        if root.searching && root.results.length > 0: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding-left: Theme.home-margin;
+                padding-right: Theme.home-margin;
+                padding-top: Theme.space-sm;
+                padding-bottom: Theme.space-xl;
+                spacing: Theme.space-lg;
+                Text {
+                    text: root.results.length == 1 ? "1 jogo encontrado" : root.results.length + " jogos encontrados";
+                    color: Theme.text-dim;
+                    font-size: Theme.font-md;
+                }
+                CoverGrid {
+                    items: root.results;
+                    span: root.span;
+                    open(id) => { root.open-item(id); }
+                }
+            }
+        }
+        if root.searching && root.results.length == 0 && root.loading: Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            CoverGridSkeleton {
+                x: Theme.home-margin;
+                y: Theme.space-sm;
+                width: root.span;
+                span: root.span;
+            }
+        }
+        if root.searching && root.results.length == 0 && !root.loading: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.search;
+            title: "Nada com esse nome";
+            hint: "Nenhum jogo da loja bate com “" + root.query + "”. Tente outro termo ou volte para a vitrine.";
+            action: "Voltar para a vitrine";
+            acted => { root.clear-search(); }
+        }
+    }
+
+    if root.detail-open: StoreDetailSheet {
+        detail: root.detail;
+        trouble: root.status;
+        close => { root.close-item(); }
+        checkout(id) => { root.checkout(id); }
+    }
+}

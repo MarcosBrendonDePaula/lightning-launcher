@@ -1,0 +1,202 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { DoneItem, QueueItem } from "../models.slint";
+import { IconButton } from "../components/buttons.slint";
+import { ProgressBar } from "../components/progress-bar.slint";
+
+// Título de seção com contagem e linha até a borda, como na Steam.
+component Section inherits HorizontalLayout {
+    in property <string> title;
+    in property <int> count;
+    spacing: Theme.space-md;
+    Text { text: root.title; color: Theme.text; font-size: Theme.font-xl; font-weight: Theme.weight-medium; vertical-alignment: center; }
+    Text { text: "(" + root.count + ")"; color: Theme.text-dim; font-size: Theme.font-lg; vertical-alignment: center; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: Theme.hairline; background: Theme.border; }
+    }
+    @children
+}
+
+// Arte larga da linha (a capa do jogo, recortada).
+component Thumb inherits Rectangle {
+    in property <image> source;
+    width: Theme.download-thumb-width;
+    height: self.width / Theme.install-thumb-aspect;
+    border-radius: Theme.radius-sm;
+    background: Theme.empty-cover;
+    clip: true;
+    Image { width: parent.width; height: parent.height; source: root.source; image-fit: ImageFit.cover; }
+}
+
+// Tela de downloads: o que está baixando agora, a fila e o que terminou.
+export component DownloadsPage inherits Rectangle {
+    in property <bool> active;
+    in property <string> title;
+    in property <image> image;
+    in property <string> phase;
+    in property <float> progress;
+    in property <string> progress-text;
+    in property <string> speed;
+    in property <string> peak;
+    in property <string> eta;
+    in property <[float]> graph;
+    in property <[QueueItem]> queue;
+    in property <[DoneItem]> done;
+    callback cancel();
+    callback queue-first(id: string);
+    callback queue-remove(id: string);
+    callback clear-done();
+    callback play(id: string);
+    callback open-game(id: string);
+
+    background: Theme.backdrop(self.width, self.height);
+
+    VerticalLayout {
+        // Faixa do download ativo: arte do jogo ao fundo, gráfico de velocidade e números.
+        Rectangle {
+            height: Theme.download-banner-height;
+            clip: true;
+            background: Theme.chrome;
+            if root.active: Image {
+                x: parent.width * 0.35;
+                width: parent.width * 0.65;
+                height: parent.height;
+                source: root.image;
+                image-fit: ImageFit.cover;
+                opacity: 0.45;
+            }
+            Rectangle { background: Theme.store-hero-fade; }
+
+            // Gráfico: uma barra por segundo, relativa ao pico.
+            HorizontalLayout {
+                y: parent.height - self.height;
+                height: parent.height * 0.55;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                spacing: 2px;
+                alignment: stretch;
+                for v in root.graph: VerticalLayout {
+                    alignment: end;
+                    Rectangle {
+                        height: max(1px, parent.height * v);
+                        background: Theme.accent.transparentize(35%);
+                        border-radius: 1px;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-sm;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: Theme.space-xxl;
+                    alignment: end;
+                    for stat in [
+                        { label: "REDE", value: root.speed },
+                        { label: "PICO", value: root.peak },
+                    ]: VerticalLayout {
+                        Text { text: stat.label; color: Theme.text-dim; font-size: Theme.font-xs; font-weight: Theme.weight-bold; letter-spacing: Theme.label-tracking; }
+                        Text { text: root.active ? stat.value : "0 B/s"; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-bold; }
+                    }
+                }
+                if root.active: VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Text { text: root.title; color: Theme.text; font-size: Theme.font-hero; font-weight: Theme.weight-bold; overflow: elide; }
+                    Text { text: root.phase + (root.eta != "" ? "  ·  " + root.eta : ""); color: Theme.text-muted; font-size: Theme.font-md; }
+                    HorizontalLayout {
+                        spacing: Theme.space-md;
+                        Rectangle {
+                            width: min(Theme.page-progress-width, root.width / 2);
+                            VerticalLayout { alignment: center; ProgressBar { progress: root.progress; } }
+                        }
+                        Text { text: root.progress-text; color: Theme.text-muted; font-size: Theme.font-sm; vertical-alignment: center; }
+                        IconButton { icon: Icons.close; clicked => { root.cancel(); } }
+                    }
+                }
+                if !root.active: Text {
+                    text: "Nenhum download em andamento";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xl;
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-lg;
+                alignment: start;
+
+                Section { title: "A seguir"; count: root.queue.length; }
+                if root.queue.length == 0: Text { text: "Não há downloads na fila"; color: Theme.text-muted; font-size: Theme.font-md; }
+                for q[i] in root.queue: Rectangle {
+                    height: row.preferred-height;
+                    border-radius: Theme.radius-sm;
+                    background: qt.has-hover ? Theme.hover : transparent;
+                    qt := TouchArea { }
+                    row := HorizontalLayout {
+                        padding: Theme.space-sm;
+                        spacing: Theme.space-lg;
+                        Thumb { source: q.image; }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: q.title; color: Theme.text; font-size: Theme.font-lg; overflow: elide; }
+                            Text { text: q.detail; color: Theme.text-dim; font-size: Theme.font-xs; font-weight: Theme.weight-bold; overflow: elide; }
+                        }
+                        if i > 0: IconButton { icon: Icons.chevron-up; clicked => { root.queue-first(q.id); } }
+                        IconButton { icon: Icons.close; clicked => { root.queue-remove(q.id); } }
+                    }
+                }
+
+                Rectangle { height: Theme.space-lg; }
+
+                Section {
+                    title: "Concluídos";
+                    count: root.done.length;
+                    if root.done.length > 0: Rectangle {
+                        width: clear-text.preferred-width + 2 * Theme.space-lg;
+                        border-radius: Theme.radius-sm;
+                        background: clear.has-hover ? Theme.highlighted : Theme.raised;
+                        clear-text := Text { text: "Limpar tudo"; color: Theme.text; font-size: Theme.font-md; }
+                        clear := TouchArea { mouse-cursor: pointer; clicked => { root.clear-done(); } }
+                    }
+                }
+                if root.done.length == 0: Text { text: "Nada concluído nesta sessão"; color: Theme.text-muted; font-size: Theme.font-md; }
+                for d in root.done: Rectangle {
+                    height: drow.preferred-height;
+                    border-radius: Theme.radius-sm;
+                    background: dt.has-hover ? Theme.hover : transparent;
+                    dt := TouchArea { mouse-cursor: pointer; clicked => { root.open-game(d.id); } }
+                    drow := HorizontalLayout {
+                        padding: Theme.space-sm;
+                        spacing: Theme.space-lg;
+                        Thumb { source: d.image; }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: d.title; color: Theme.text; font-size: Theme.font-lg; overflow: elide; }
+                            Text { text: d.detail; color: d.ok ? Theme.text-dim : Theme.danger; font-size: Theme.font-xs; font-weight: Theme.weight-bold; overflow: elide; }
+                        }
+                        if d.installed: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: play-text.preferred-width + 2 * Theme.space-xl;
+                                height: Theme.control-height;
+                                border-radius: Theme.radius-sm;
+                                background: pt.has-hover ? Theme.accent : Theme.accent-strong;
+                                play-text := Text { text: "JOGAR"; color: Theme.text-on-accent; font-size: Theme.font-md; font-weight: Theme.weight-bold; }
+                                pt := TouchArea { mouse-cursor: pointer; clicked => { root.play(d.id); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

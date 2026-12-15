@@ -1,16 +1,21 @@
 import { Theme } from "theme.slint";
-import { DownloadJob, GameDetails, GameItem, InfoItem } from "models.slint";
+import { ChatLine, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem } from "models.slint";
 import { ConfirmDialog } from "components/dialog.slint";
 import { PopupMenu } from "components/menu.slint";
 import { AboutDialog } from "views/about-dialog.slint";
 import { DownloadsBar } from "views/downloads-bar.slint";
+import { DownloadsPage } from "views/downloads-page.slint";
 import { GamePage } from "views/game-page.slint";
+import { InstallDialog } from "views/install-dialog.slint";
+import { SettingsDialog } from "views/settings-dialog.slint";
 import { LibraryHome } from "views/library-home.slint";
 import { LoginView } from "views/login.slint";
+import { FriendsPanel } from "views/friends-panel.slint";
 import { Sidebar } from "views/sidebar.slint";
+import { StorePage } from "views/store-page.slint";
 import { TopBar } from "views/top-bar.slint";
 
-export { DownloadJob, GameDetails, GameItem, InfoItem }
+export { ChatLine, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem }
 
 // A janela só declara o que o Rust enxerga e monta as telas.
 export component AppWindow inherits Window {
@@ -24,6 +29,25 @@ export component AppWindow inherits Window {
 
     // Loja: o Rust desenha o navegador por cima desta faixa da janela.
     in property <bool> store-open;
+    // A vitrine é nativa; `store-web` liga a página oficial só para o checkout.
+    in property <bool> store-web;
+    // Resgate automático dos jogos grátis (opção do menu).
+    in property <bool> auto-claim;
+    // Janela sem moldura do sistema: controles e bordas são do próprio app.
+    in property <bool> window-maximized;
+    // Central de notificações.
+    in property <[NoticeItem]> notices;
+    in property <int> notices-unread;
+    in property <bool> notify-online;
+    in property <[StoreItem]> store-free;
+    in property <[StoreItem]> store-deals;
+    in property <[StoreItem]> store-news;
+    in property <[StoreItem]> store-results;
+    in property <string> store-query;
+    in property <bool> store-loading;
+    in property <string> store-status;
+    in property <bool> store-detail-open;
+    in property <StoreDetail> store-detail;
     out property <length> store-top: Theme.menu-bar-height + Theme.nav-bar-height;
     out property <length> store-bottom: Theme.downloads-bar-height(root.height);
 
@@ -40,7 +64,17 @@ export component AppWindow inherits Window {
     in property <[InfoItem]> current-stats;
     in property <[InfoItem]> current-details;
     in property <bool> can-install: true;
-    in-out property <string> install-dir;
+    // Pastas de biblioteca e a janela Instalar.
+    in property <[LibraryFolder]> library-folders;
+    in property <[string]> library-choices;
+    in property <[LibraryGame]> library-games;
+    in property <int> library-view;
+    in property <int> library-checked;
+    in property <int> install-library;
+    in property <string> install-path;
+    in property <bool> install-dialog-open;
+    in property <bool> libraries-open;
+    in property <string> libraries-status;
 
     // Instalação em andamento. O progresso fica fora de `job` porque muda várias
     // vezes por segundo e não deve redesenhar quem só quer saber qual é o jogo.
@@ -48,6 +82,30 @@ export component AppWindow inherits Window {
     in property <float> job-progress;
     in property <string> job-phase;
     in property <string> job-text;
+    in property <string> job-speed;
+    in property <string> job-peak;
+    in property <string> job-eta;
+    in property <image> job-image;
+    // Tela de downloads: fila, concluídos e gráfico de velocidade.
+    in property <bool> downloads-open;
+    in property <[QueueItem]> download-queue;
+    in property <[DoneItem]> download-done;
+    in property <[float]> download-graph;
+    in property <int> queue-count;
+    in property <bool> auto-update;
+
+    // Amigos e chat.
+    in property <bool> friends-open;
+    in property <[FriendItem]> friends;
+    in property <[FriendItem]> friend-requests;
+    in property <[FriendItem]> friend-requests-sent;
+    in property <int> friends-online;
+    in property <int> friends-unread;
+    in property <bool> social-connected;
+    in property <string> social-status;
+    in property <bool> chat-open;
+    in property <FriendItem> chat-friend;
+    in property <[ChatLine]> chat-lines;
 
     callback open-login();
     callback submit-code(code: string);
@@ -64,6 +122,43 @@ export component AppWindow inherits Window {
     callback logout();
     callback open-store();
     callback quit();
+    callback store-search(text: string);
+    callback store-open-item(id: string);
+    callback store-checkout(id: string);
+    callback store-back();
+    callback store-refresh();
+    callback toggle-auto-claim();
+    callback window-action(id: string);
+    callback confirm-install();
+    callback open-downloads();
+    callback update-game(id: string);
+    callback toggle-auto-update();
+    callback close-downloads();
+    callback queue-remove(id: string);
+    callback queue-first(id: string);
+    callback clear-finished();
+    callback close-install-dialog();
+    callback set-install-library(index: int);
+    callback open-libraries();
+    callback close-libraries();
+    callback add-library();
+    callback remove-library(index: int);
+    callback set-default-library(index: int);
+    callback view-library(index: int);
+    callback toggle-library-game(id: string);
+    callback uninstall-checked();
+    callback open-library-folder(index: int);
+    callback notices-opened();
+    callback notice-activated(id: int);
+    callback toggle-notify-online();
+    callback window-resize(edge: string);
+    callback toggle-friends();
+    callback refresh-friends();
+    callback open-chat(id: string);
+    callback close-chat();
+    callback send-chat(text: string);
+    callback answer-request(id: string, accept: bool);
+    callback add-friend(name: string);
 
     property <GameItem> context-game;
     property <length> context-x;
@@ -111,9 +206,21 @@ export component AppWindow inherits Window {
         } else if action == "filter-installed" {
             root.set-filter(true);
         } else if action == "downloads" {
-            root.open-game(root.job.id);
+            root.open-downloads();
+        } else if action == "win-drag" || action == "win-min" || action == "win-max" || action == "win-close" {
+            root.window-action(action);
+        } else if action == "settings" {
+            root.open-libraries();
+        } else if action == "notify-online" {
+            root.toggle-notify-online();
+        } else if action == "auto-claim" {
+            root.toggle-auto-claim();
+        } else if action == "store-back" {
+            root.store-back();
         } else if action == "store" {
             root.open-store();
+        } else if action == "friends" {
+            root.toggle-friends();
         } else if action == "about" {
             root.showing-about = true;
         } else {
@@ -121,7 +228,9 @@ export component AppWindow inherits Window {
         }
     }
 
-    title: "Fast Launcher";
+    title: "Lightning";
+    icon: @image-url("../assets/icon.png");
+    no-frame: true;
     preferred-width: Theme.window-width;
     preferred-height: Theme.window-height;
     min-width: Theme.window-min-width;
@@ -141,26 +250,98 @@ export component AppWindow inherits Window {
         TopBar {
             display-name: root.display-name;
             busy: root.busy;
-            game-open: root.current.id != "";
+            game-open: root.current.id != "" || root.downloads-open;
             game-installed: root.current.installed;
             downloading: root.job.active;
             installed-only: root.installed-only;
             store-active: root.store-open;
+            friends-open: root.friends-open;
+            auto-claim: root.auto-claim;
+            maximized: root.window-maximized;
+            notify-online: root.notify-online;
+            notices: root.notices;
+            notices-unread: root.notices-unread;
+            notices-opened => { root.notices-opened(); }
+            notice-activated(id) => { root.notice-activated(id); }
+            friends-online: root.friends-online;
+            friends-unread: root.friends-unread;
             action(id) => { root.menu-action(id); }
         }
 
-        // Fundo da loja enquanto o navegador carrega; ele é posto por cima pelo Rust.
-        if root.store-open: Rectangle {
+        // Checkout: fundo enquanto a página oficial carrega; ela é posta por cima pelo Rust.
+        if root.downloads-open: DownloadsPage {
+            vertical-stretch: 1;
+            active: root.job.active;
+            title: root.job.title;
+            image: root.job-image;
+            phase: root.job-phase;
+            progress: root.job-progress;
+            progress-text: root.job-text;
+            speed: root.job-speed;
+            peak: root.job-peak;
+            eta: root.job-eta;
+            graph: root.download-graph;
+            queue: root.download-queue;
+            done: root.download-done;
+            cancel => { root.cancel(); }
+            queue-first(id) => { root.queue-first(id); }
+            queue-remove(id) => { root.queue-remove(id); }
+            clear-done => { root.clear-finished(); }
+            play(id) => { root.play(id); }
+            open-game(id) => { root.open-game(id); }
+        }
+
+        if !root.downloads-open && root.store-open && root.store-web: Rectangle {
             vertical-stretch: 1;
             background: Theme.base;
             Text {
-                text: "Carregando a loja…";
+                text: "Abrindo o checkout da Epic…";
                 color: Theme.text-dim;
                 font-size: Theme.font-md;
             }
         }
 
-        if !root.store-open: HorizontalLayout {
+        if !root.downloads-open && root.store-open && !root.store-web: HorizontalLayout {
+            vertical-stretch: 1;
+            StorePage {
+                horizontal-stretch: 1;
+                free: root.store-free;
+                deals: root.store-deals;
+                news: root.store-news;
+                results: root.store-results;
+                query: root.store-query;
+                loading: root.store-loading;
+                status: root.store-status;
+                detail-open: root.store-detail-open;
+                detail: root.store-detail;
+                search(text) => { root.store-search(text); }
+                open-item(id) => { root.store-open-item(id); }
+                close-item => { root.store-back(); }
+                checkout(id) => { root.store-checkout(id); }
+                refresh => { root.store-refresh(); }
+            }
+            if root.friends-open: FriendsPanel {
+                width: Theme.friends-width;
+                friends: root.friends;
+                requests: root.friend-requests;
+                sent: root.friend-requests-sent;
+                online-count: root.friends-online;
+                connected: root.social-connected;
+                status: root.social-status;
+                chat-open: root.chat-open;
+                chat-friend: root.chat-friend;
+                chat-lines: root.chat-lines;
+                refresh => { root.refresh-friends(); }
+                close => { root.toggle-friends(); }
+                open-chat(id) => { root.open-chat(id); }
+                close-chat => { root.close-chat(); }
+                send-chat(text) => { root.send-chat(text); }
+                answer-request(id, accept) => { root.answer-request(id, accept); }
+                add-friend(name) => { root.add-friend(name); }
+            }
+        }
+
+        if !root.downloads-open && !root.store-open: HorizontalLayout {
             vertical-stretch: 1;
 
             Sidebar {
@@ -199,12 +380,34 @@ export component AppWindow inherits Window {
                 progress: root.job-progress;
                 progress-text: root.job-text;
                 phase: root.job-phase;
-                install-dir <=> root.install-dir;
+                install-path: root.install-path;
+                open-settings => { root.open-libraries(); }
                 play => { root.play(root.current.id); }
+                update => { root.update-game(root.current.id); }
                 install => { root.install(); }
                 cancel => { root.cancel(); }
                 open-folder => { root.open-folder(root.current.id); }
                 uninstall => { root.ask-uninstall(root.current.id, root.current.title); }
+            }
+
+            if root.friends-open: FriendsPanel {
+                width: Theme.friends-width;
+                friends: root.friends;
+                requests: root.friend-requests;
+                sent: root.friend-requests-sent;
+                online-count: root.friends-online;
+                connected: root.social-connected;
+                status: root.social-status;
+                chat-open: root.chat-open;
+                chat-friend: root.chat-friend;
+                chat-lines: root.chat-lines;
+                refresh => { root.refresh-friends(); }
+                close => { root.toggle-friends(); }
+                open-chat(id) => { root.open-chat(id); }
+                close-chat => { root.close-chat(); }
+                send-chat(text) => { root.send-chat(text); }
+                answer-request(id, accept) => { root.answer-request(id, accept); }
+                add-friend(name) => { root.add-friend(name); }
             }
         }
 
@@ -217,7 +420,7 @@ export component AppWindow inherits Window {
             download-phase: root.job-phase;
             download-progress: root.job-progress;
             download-text: root.job-text;
-            open-download => { root.open-game(root.job.id); }
+            open-download => { root.open-downloads(); }
         }
     }
 
@@ -246,8 +449,74 @@ export component AppWindow inherits Window {
         }
     }
 
+    if root.install-dialog-open: InstallDialog {
+        title: root.current.title;
+        cover: root.current.hero;
+        size-text: root.current-stats.length > 1 ? root.current-stats[1].value : "";
+        folders: root.library-folders;
+        selected: root.install-library;
+        choose(i) => { root.set-install-library(i); }
+        confirm => { root.confirm-install(); }
+        dismissed => { root.close-install-dialog(); }
+        manage => {
+            root.close-install-dialog();
+            root.open-libraries();
+        }
+    }
+
+
+    if root.libraries-open: SettingsDialog {
+        folders: root.library-folders;
+        view: root.library-view;
+        games: root.library-games;
+        checked: root.library-checked;
+        status: root.libraries-status;
+        notify-online: root.notify-online;
+        auto-claim: root.auto-claim;
+        auto-update: root.auto-update;
+        toggle-auto-update => { root.toggle-auto-update(); }
+        dismissed => { root.close-libraries(); }
+        view-folder(i) => { root.view-library(i); }
+        add-folder => { root.add-library(); }
+        remove-folder(i) => { root.remove-library(i); }
+        make-default(i) => { root.set-default-library(i); }
+        open-folder(i) => { root.open-library-folder(i); }
+        toggle-game(id) => { root.toggle-library-game(id); }
+        uninstall-checked => { root.uninstall-checked(); }
+        toggle-notify-online => { root.toggle-notify-online(); }
+        toggle-auto-claim => { root.toggle-auto-claim(); }
+    }
+
     if root.showing-about: AboutDialog {
         version: root.app-version;
         dismissed => { root.showing-about = false; }
+    }
+
+    // Bordas e cantos de redimensionar (sem moldura do sistema, o app cuida disso).
+    for edge in [
+        { id: "w", x: 0, y: 1, w: 0, h: 1 },
+        { id: "e", x: 2, y: 1, w: 0, h: 1 },
+        { id: "n", x: 1, y: 0, w: 1, h: 0 },
+        { id: "s", x: 1, y: 2, w: 1, h: 0 },
+        { id: "nw", x: 0, y: 0, w: 0, h: 0 },
+        { id: "ne", x: 2, y: 0, w: 0, h: 0 },
+        { id: "sw", x: 0, y: 2, w: 0, h: 0 },
+        { id: "se", x: 2, y: 2, w: 0, h: 0 },
+    ]: TouchArea {
+        // x/y: 0 = começo, 1 = meio, 2 = fim; w/h: 0 = só a borda, 1 = o vão entre os cantos.
+        property <length> b: Theme.resize-border;
+        enabled: !root.window-maximized;
+        x: edge.x == 0 ? 0 : edge.x == 1 ? self.b : root.width - self.b;
+        y: edge.y == 0 ? 0 : edge.y == 1 ? self.b : root.height - self.b;
+        width: edge.w == 1 ? root.width - 2 * self.b : self.b;
+        height: edge.h == 1 ? root.height - 2 * self.b : self.b;
+        mouse-cursor: edge.id == "w" || edge.id == "e" ? ew-resize
+            : edge.id == "n" || edge.id == "s" ? ns-resize
+            : edge.id == "nw" || edge.id == "se" ? nwse-resize : nesw-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.window-resize(edge.id);
+            }
+        }
     }
 }

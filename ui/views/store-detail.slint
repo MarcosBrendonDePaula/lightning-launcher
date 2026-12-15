@@ -1,0 +1,239 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { StoreDetail, StoreItem } from "../models.slint";
+import { BigButton } from "../components/buttons.slint";
+import { DiscountBadge, Eyebrow, RoundButton, Skeleton, StrikePrice } from "../components/store-bits.slint";
+
+// Caixa de compra: desconto, preço grande, prazo da oferta e o botão.
+component BuyBox inherits Rectangle {
+    in property <StoreItem> item;
+    callback checkout();
+
+    property <bool> free: root.item.price == "Grátis";
+    border-radius: Theme.radius-lg;
+    border-width: Theme.hairline;
+    border-color: Theme.border;
+    background: Theme.tile;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        if !root.item.owned && (root.item.discount > 0 || root.item.original != ""): HorizontalLayout {
+            alignment: start;
+            spacing: Theme.space-sm;
+            if root.item.discount > 0: DiscountBadge { percent: root.item.discount; }
+            if root.item.original != "": StrikePrice { text: root.item.original; font-size: Theme.font-md; }
+        }
+        if !root.item.owned: Text {
+            text: root.item.price;
+            color: root.free ? Theme.free-ink : Theme.text;
+            font-size: Theme.font-price;
+            font-weight: Theme.weight-heavy;
+        }
+        if root.item.owned: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.space-sm;
+            Icon { commands: Icons.check; color: Theme.owned; }
+            Text {
+                text: "Na sua biblioteca";
+                color: Theme.text;
+                font-size: Theme.font-xl;
+                font-weight: Theme.weight-bold;
+                vertical-alignment: center;
+            }
+        }
+        if root.item.badge != "" && !root.item.owned: Text {
+            text: root.item.badge;
+            color: Theme.free-ink;
+            font-size: Theme.font-md;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+        }
+        BigButton {
+            text: root.item.owned ? "Já é seu"
+                : root.item.upcoming ? "Em breve"
+                : root.free ? "Resgatar" : "Comprar";
+            icon: root.item.owned || root.item.upcoming ? "" : Icons.bolt;
+            enabled: !root.item.owned && !root.item.upcoming;
+            clicked => { root.checkout(); }
+        }
+        Text {
+            text: root.item.owned ? "Abra a Biblioteca para instalar e jogar."
+                : root.item.upcoming ? "A oferta ainda não começou. Volte na data marcada."
+                : root.free ? "O resgate é concluído no checkout oficial da Epic."
+                : "O pagamento é concluído no checkout oficial da Epic.";
+            color: Theme.text-dim;
+            font-size: Theme.font-sm;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Par rótulo/valor (desenvolvedora, editora).
+component Credit inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: Theme.space-xs;
+    Eyebrow { text: root.label; }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-size: Theme.font-md;
+        wrap: word-wrap;
+    }
+}
+
+// Texto do jogo; enquanto o CMS responde, linhas de esqueleto.
+component AboutBlock inherits VerticalLayout {
+    in property <StoreDetail> detail;
+    // Erro da loja, se houver: explica por que o texto não veio.
+    in property <string> trouble;
+    alignment: start;
+    spacing: Theme.space-md;
+
+    Eyebrow { text: "SOBRE O JOGO"; }
+    if root.detail.loading && root.detail.description == "": VerticalLayout {
+        spacing: Theme.space-sm;
+        for share in [1.0, 0.94, 0.98, 0.62]: Rectangle {
+            height: Theme.font-md;
+            Skeleton { x: 0; width: parent.width * share; }
+        }
+    }
+    if root.detail.description != "": Text {
+        text: root.detail.description;
+        color: Theme.text-muted;
+        font-size: Theme.font-lg;
+        wrap: word-wrap;
+    }
+    if !root.detail.loading && root.detail.description == "": Text {
+        text: root.trouble != "" ? "A descrição deste jogo não carregou agora. Preço e compra seguem valendo." : "Este jogo ainda não tem descrição na loja.";
+        color: Theme.text-dim;
+        font-size: Theme.font-md;
+        wrap: word-wrap;
+    }
+    if root.detail.developer != "" || root.detail.publisher != "": HorizontalLayout {
+        padding-top: Theme.space-sm;
+        spacing: Theme.space-xl;
+        if root.detail.developer != "": Credit { label: "DESENVOLVEDORA"; value: root.detail.developer; }
+        if root.detail.publisher != "": Credit { label: "EDITORA"; value: root.detail.publisher; }
+    }
+}
+
+// Página de um jogo: folha central com a arte no topo, por cima da vitrine.
+export component StoreDetailSheet inherits Rectangle {
+    in property <StoreDetail> detail;
+    in property <string> trouble;
+    callback close();
+    callback checkout(id: string);
+
+    property <StoreItem> item: root.detail.item;
+    property <bool> shown;
+    // Cresce com a janela (proporção da área), sem ficar menor que o tamanho base nem sair da tela.
+    property <length> sheet-width: min(clamp(root.width * Theme.store-detail-width-share, Theme.store-detail-width, Theme.store-detail-max-width), root.width - 2 * Theme.space-xl);
+    property <length> sheet-height: min(max(root.height * Theme.store-detail-height-share, Theme.store-detail-height), root.height - 2 * Theme.space-lg);
+    property <bool> stacked: root.sheet-width < Theme.store-detail-split;
+    property <length> art-height: min(root.sheet-width * Theme.store-detail-art-aspect, root.sheet-height * Theme.store-detail-art-share);
+
+    init => { root.shown = true; }
+
+    background: root.shown ? Theme.scrim : transparent;
+    animate background { duration: Theme.normal; }
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : Theme.space-xxl);
+        width: root.sheet-width;
+        height: root.sheet-height;
+        border-radius: Theme.radius-lg;
+        background: Theme.store-sheet;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: Theme.shadow-blur * 2;
+        clip: true;
+        animate y { duration: Theme.slow; easing: ease-out; }
+
+        // Segura os cliques para não fecharem a folha.
+        TouchArea { }
+
+        ScrollView {
+            VerticalLayout {
+                alignment: start;
+
+                Rectangle {
+                    height: root.art-height;
+                    background: Theme.empty-cover;
+                    clip: true;
+                    if root.item.image.width == 0: Skeleton { border-radius: 0; background: transparent; }
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.item.image;
+                        image-fit: cover;
+                    }
+                    Rectangle { background: Theme.store-sheet-fade; }
+
+                    VerticalLayout {
+                        padding-left: Theme.space-xl;
+                        padding-right: Theme.space-xl;
+                        padding-bottom: Theme.space-sm;
+                        alignment: end;
+                        spacing: Theme.space-sm;
+                        Eyebrow {
+                            text: root.item.owned ? "NA SUA BIBLIOTECA"
+                                : root.item.free-now ? "GRÁTIS AGORA"
+                                : root.item.upcoming ? "GRÁTIS EM BREVE"
+                                : root.item.discount > 0 ? "EM PROMOÇÃO" : "NA LOJA";
+                            color: root.item.free-now && !root.item.owned ? Theme.live : root.item.discount > 0 && !root.item.owned ? Theme.discount : Theme.free-ink;
+                        }
+                        Text {
+                            text: root.item.title;
+                            color: Theme.text;
+                            font-size: root.stacked ? Theme.font-display : Theme.font-hero;
+                            font-weight: Theme.weight-heavy;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if !root.stacked: HorizontalLayout {
+                    padding: Theme.space-xl;
+                    padding-top: Theme.space-lg;
+                    spacing: Theme.space-xl;
+                    AboutBlock { horizontal-stretch: 1; detail: root.detail; trouble: root.trouble; }
+                    VerticalLayout {
+                        width: Theme.store-buybox-width;
+                        alignment: start;
+                        BuyBox {
+                            item: root.item;
+                            checkout => { root.checkout(root.item.id); }
+                        }
+                    }
+                }
+                if root.stacked: VerticalLayout {
+                    padding: Theme.space-xl;
+                    padding-top: Theme.space-lg;
+                    spacing: Theme.space-xl;
+                    BuyBox {
+                        item: root.item;
+                        checkout => { root.checkout(root.item.id); }
+                    }
+                    AboutBlock { detail: root.detail; trouble: root.trouble; }
+                }
+            }
+        }
+
+        RoundButton {
+            x: parent.width - self.width - Theme.space-lg;
+            y: Theme.space-lg;
+            icon: Icons.close;
+            solid: true;
+            clicked => { root.close(); }
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: Theme.hairline;
+            border-color: Theme.cover-border;
+        }
+    }
+}

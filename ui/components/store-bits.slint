@@ -1,0 +1,183 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { StoreItem } from "../models.slint";
+
+// Peças pequenas da loja, usadas pela vitrine, pelo destaque e pela página do jogo.
+
+// Rótulo curto em caixa alta, que abre blocos e seções.
+export component Eyebrow inherits Text {
+    color: Theme.text-dim;
+    font-size: Theme.font-xs;
+    font-weight: Theme.weight-bold;
+    letter-spacing: Theme.eyebrow-tracking;
+}
+
+// Esqueleto de carregamento: bloco apagado com um brilho que atravessa.
+export component Skeleton inherits Rectangle {
+    border-radius: Theme.radius-md;
+    background: Theme.skeleton;
+    clip: true;
+    Rectangle {
+        x: -self.width + (parent.width + self.width) * Math.mod(animation-tick() / Theme.skeleton-period, 1);
+        width: Theme.skeleton-band;
+        background: Theme.skeleton-sheen;
+    }
+}
+
+// Imagem com esqueleto e título enquanto ela não chega; `zoom` aproxima no hover.
+export component Artwork inherits Rectangle {
+    in property <image> source;
+    in property <string> title;
+    in property <float> zoom: 1;
+    out property <bool> ready: root.source.width > 0;
+
+    border-radius: Theme.radius-lg;
+    background: Theme.empty-cover;
+    clip: true;
+
+    if !root.ready: Skeleton {
+        border-radius: 0;
+        background: transparent;
+    }
+    if !root.ready: Text {
+        width: parent.width - 2 * Theme.space-md;
+        text: root.title;
+        color: Theme.text-muted;
+        font-size: Theme.font-md;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Image {
+        width: parent.width * root.zoom;
+        height: parent.height * root.zoom;
+        source: root.source;
+        image-fit: cover;
+        animate width, height { duration: Theme.slow; easing: ease-out; }
+    }
+}
+
+// Preço cheio riscado.
+export component StrikePrice inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: Theme.font-sm;
+    horizontal-stretch: 0;
+    min-width: label.preferred-width;
+    min-height: label.preferred-height;
+    label := Text {
+        text: root.text;
+        color: Theme.text-dim;
+        font-size: root.font-size;
+    }
+    Rectangle {
+        width: label.preferred-width;
+        height: Theme.hairline;
+        background: Theme.text-dim;
+    }
+}
+
+// Selo de desconto: verde vivo com tinta escura, para saltar da capa.
+export component DiscountBadge inherits Rectangle {
+    in property <int> percent;
+    in property <length> font-size: Theme.font-md;
+    horizontal-stretch: 0;
+    width: label.preferred-width + 2 * Theme.space-sm;
+    height: label.preferred-height + Theme.space-xs;
+    border-radius: Theme.radius-sm;
+    background: Theme.discount;
+    label := Text {
+        text: "-" + root.percent + "%";
+        color: Theme.discount-ink;
+        font-size: root.font-size;
+        font-weight: Theme.weight-heavy;
+    }
+}
+
+// Linha de preço: cheio riscado e final; vira "Na biblioteca" para o que já é seu.
+export component PriceLine inherits HorizontalLayout {
+    in property <StoreItem> item;
+    in property <length> font-size: Theme.font-md;
+    spacing: Theme.space-sm;
+    alignment: start;
+
+    if root.item.owned: Icon {
+        commands: Icons.check;
+        size: Theme.icon-sm;
+        color: Theme.owned;
+    }
+    if root.item.owned: Text {
+        text: "Na biblioteca";
+        color: Theme.text-dim;
+        font-size: root.font-size;
+        vertical-alignment: center;
+    }
+    if !root.item.owned && root.item.original != "": StrikePrice {
+        text: root.item.original;
+    }
+    if !root.item.owned: Text {
+        text: root.item.price;
+        color: root.item.price == "Grátis" ? Theme.free-ink : Theme.text;
+        font-size: root.font-size;
+        font-weight: Theme.weight-bold;
+        vertical-alignment: center;
+    }
+}
+
+// Botão redondo das setas e do fechar.
+export component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> solid;
+    callback clicked();
+
+    width: Theme.store-round-button;
+    height: Theme.store-round-button;
+    border-radius: self.width / 2;
+    border-width: Theme.hairline;
+    border-color: touch.has-hover && root.enabled ? Theme.focus-ring : Theme.border;
+    background: touch.pressed ? Theme.overlay : touch.has-hover && root.enabled ? Theme.tile-hover : root.solid ? Theme.scrim : Theme.tile;
+    animate background, border-color { duration: Theme.fast; }
+
+    Icon {
+        commands: root.icon;
+        size: Theme.icon-sm;
+        color: !root.enabled ? Theme.disabled : touch.has-hover ? Theme.text : Theme.text-muted;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Título de seção com barra de acento; os filhos ficam à direita.
+export component SectionHeading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    height: Theme.store-heading-height;
+    spacing: Theme.space-md;
+
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: Theme.selection-bar;
+            height: Theme.font-xl;
+            border-radius: self.width / 2;
+            background: Theme.accent;
+        }
+    }
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.font-xl;
+        font-weight: Theme.weight-bold;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.note;
+        color: Theme.text-dim;
+        font-size: Theme.font-sm;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    @children
+}

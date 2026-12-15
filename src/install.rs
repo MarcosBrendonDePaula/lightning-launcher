@@ -33,9 +33,10 @@ fn save_installed(m: &HashMap<String, Installed>) {
     let _ = fs::write(data_dir().join("installed.json"), serde_json::to_string_pretty(m).unwrap());
 }
 
-pub fn default_dir(g: &Game) -> PathBuf {
+/// Subpasta do jogo dentro de uma pasta de biblioteca (nome limpo do título).
+pub fn dir_in(library: &Path, g: &Game) -> PathBuf {
     let clean: String = g.title.chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect();
-    dirs::home_dir().unwrap_or_else(|| "C:\\".into()).join("Games").join(clean.trim())
+    library.join(clean.trim())
 }
 
 /// Progresso compartilhado com a interface.
@@ -54,7 +55,7 @@ impl Progress {
 }
 
 /// Busca o manifesto atual do jogo e as URLs base do CDN.
-fn fetch_manifest(s: &Session, g: &Game) -> Result<(Manifest, Vec<String>), String> {
+fn fetch_manifest(s: &Session, g: &Game) -> Result<(Manifest, Vec<String>, Vec<u8>), String> {
     let http = client();
     let url = format!("{ASSETS}/namespace/{}/catalogItem/{}/app/{}/label/Live", g.namespace, g.catalog_item_id, g.app_name);
     let v: serde_json::Value = http
@@ -83,12 +84,44 @@ fn fetch_manifest(s: &Session, g: &Game) -> Result<(Manifest, Vec<String>), Stri
         }
     }
     let raw = raw.ok_or("não consegui baixar o manifesto")?;
-    Ok((manifest::parse(&raw)?, bases))
+    Ok((manifest::parse(&raw)?, bases, raw.to_vec()))
+}
+
+/// Manifesto da versão instalada, guardado para a próxima atualização baixar só o que mudou.
+fn manifest_path(app: &str) -> PathBuf {
+    data_dir().join("manifests").join(format!("{app}.manifest"))
+}
+
+fn save_manifest(app: &str, raw: &[u8]) {
+    let path = manifest_path(app);
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = fs::write(path, raw);
+}
+
+fn saved_manifest(app: &str) -> Option<Manifest> {
+    manifest::parse(&fs::read(manifest_path(app)).ok()?).ok()
+}
+
+/// Versão atual de cada jogo na Epic (uma chamada para a biblioteca toda).
+pub fn latest_versions(s: &Session) -> Result<HashMap<String, String>, String> {
+    let list: Vec<serde_json::Value> = client()
+        .get("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live")
+        .bearer_auth(&s.access_token)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.json())
+        .map_err(|e| format!("não consegui conferir atualizações: {e}"))?;
+    Ok(list
+        .iter()
+        .filter_map(|a| Some((a["appName"].as_str()?.to_string(), a["buildVersion"].as_str()?.to_string())))
+        .collect())
 }
 
 /// Tamanho do download e da instalação, para mostrar antes de instalar.
 pub fn size_info(s: &Session, g: &Game) -> Result<(u64, u64), String> {
-    let (m, _) = fetch_manifest(s, g)?;
+    let (m, _, _) = fetch_manifest(s, g)?;
     Ok((m.download_size(), m.install_size()))
 }
 
@@ -101,13 +134,65 @@ struct Target {
 
 pub fn install(s: &Session, g: &Game, dir: &Path, prog: &Progress) -> Result<(), String> {
     prog.set_phase("Lendo manifesto…");
-    let (m, bases) = fetch_manifest(s, g)?;
+    let (m, bases, raw) = fetch_manifest(s, g)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let all = vec![true; m.files.len()];
+    write_files(&m, &bases, dir, &all, prog)?;
+    record_install(g, dir, &m, &raw);
+    prog.set_phase("Instalado");
+    Ok(())
+}
 
+/// Atualiza um jogo instalado: baixa só os arquivos que mudaram entre o manifesto
+/// guardado e o novo, e apaga os que deixaram de existir. Sem manifesto guardado
+/// (jogos instalados antes desta versão), regrava tudo, como uma verificação completa.
+pub fn update(s: &Session, g: &Game, prog: &Progress) -> Result<(), String> {
+    let dir = installed().get(&g.app_name).map(|i| i.path.clone()).ok_or("jogo não instalado por este launcher")?;
+    prog.set_phase("Lendo manifesto…");
+    let (m, bases, raw) = fetch_manifest(s, g)?;
+    let old = saved_manifest(&g.app_name);
+    let changed: Vec<bool> = m
+        .files
+        .iter()
+        .map(|f| match &old {
+            Some(o) => !o.files.iter().any(|of| of.name == f.name && of.parts == f.parts) || !dir.join(f.name.replace('/', "\\")).exists(),
+            None => true,
+        })
+        .collect();
+    write_files(&m, &bases, &dir, &changed, prog)?;
+    if let Some(o) = &old {
+        prog.set_phase("Removendo arquivos antigos…");
+        for of in o.files.iter().filter(|of| !m.files.iter().any(|f| f.name == of.name)) {
+            let _ = fs::remove_file(dir.join(of.name.replace('/', "\\")));
+        }
+    }
+    record_install(g, &dir, &m, &raw);
+    prog.set_phase("Atualizado");
+    Ok(())
+}
+
+fn record_install(g: &Game, dir: &Path, m: &Manifest, raw: &[u8]) {
+    let mut db = installed();
+    db.insert(
+        g.app_name.clone(),
+        Installed {
+            path: dir.to_owned(),
+            launch_exe: m.launch_exe.clone(),
+            launch_command: m.launch_command.clone(),
+            version: m.build_version.clone(),
+            size: m.install_size(),
+        },
+    );
+    save_installed(&db);
+    save_manifest(&g.app_name, raw);
+}
+
+/// Baixa e grava os arquivos marcados em `wanted` (índices de `m.files`).
+fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog: &Progress) -> Result<(), String> {
     // Cria os arquivos já com o tamanho final.
     prog.set_phase("Preparando arquivos…");
     let paths: Vec<PathBuf> = m.files.iter().map(|f| dir.join(f.name.replace('/', "\\"))).collect();
-    for (f, p) in m.files.iter().zip(&paths) {
+    for (f, p) in m.files.iter().zip(&paths).enumerate().filter(|(i, _)| wanted[*i]).map(|(_, x)| x) {
         if let Some(parent) = p.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -117,7 +202,7 @@ pub fn install(s: &Session, g: &Game, dir: &Path, prog: &Progress) -> Result<(),
 
     // Para cada chunk, onde seus pedaços vão parar.
     let mut targets: HashMap<Guid, Vec<Target>> = HashMap::new();
-    for (fi, f) in m.files.iter().enumerate() {
+    for (fi, f) in m.files.iter().enumerate().filter(|(i, _)| wanted[*i]) {
         let mut off = 0u64;
         for p in &f.parts {
             targets.entry(p.guid).or_default().push(Target { file: fi, file_offset: off, chunk_offset: p.offset, size: p.size });
@@ -137,7 +222,7 @@ pub fn install(s: &Session, g: &Game, dir: &Path, prog: &Progress) -> Result<(),
     let queue = Arc::new(Mutex::new(work.into_iter()));
     let error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let paths = Arc::new(paths);
-    let bases = Arc::new(bases);
+    let bases = Arc::new(bases.to_vec());
     std::thread::scope(|sc| {
         for _ in 0..WORKERS {
             let (queue, error, paths, bases) = (queue.clone(), error.clone(), paths.clone(), bases.clone());
@@ -195,19 +280,6 @@ pub fn install(s: &Session, g: &Game, dir: &Path, prog: &Progress) -> Result<(),
         return Err("instalação cancelada".into());
     }
 
-    let mut db = installed();
-    db.insert(
-        g.app_name.clone(),
-        Installed {
-            path: dir.to_owned(),
-            launch_exe: m.launch_exe.clone(),
-            launch_command: m.launch_command.clone(),
-            version: m.build_version.clone(),
-            size: m.install_size(),
-        },
-    );
-    save_installed(&db);
-    prog.set_phase("Instalado");
     Ok(())
 }
 

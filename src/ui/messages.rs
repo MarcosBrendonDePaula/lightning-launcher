@@ -22,12 +22,16 @@ fn handle(st: &mut State, msg: Msg) {
             }
             st.status.clear();
             st.refresh_library();
+            st.start_social();
         }
         Msg::Library(games) => {
             st.finish_task();
             st.status = format!("{} jogos", games.len());
             st.games = games.clone();
             st.rebuild_lists();
+            st.rebuild_store();
+            st.check_free_games();
+            st.check_updates();
             st.load_covers();
             st.load_selected_hero();
             if let Some(app) = st.open_after_refresh.take() {
@@ -53,16 +57,29 @@ fn handle(st: &mut State, msg: Msg) {
         }
         Msg::Sizes(app, sizes) => {
             st.sizes.insert(app, sizes);
+            st.rebuild_libraries();
         }
         Msg::InstallDone(app, result) => {
             st.job = None;
             st.installed = install::installed();
             st.rebuild_lists();
+            st.rebuild_libraries();
+            st.download_finished(&app, &result);
             let title = st.game(&app).map_or(app.clone(), |g| g.title.clone());
-            st.status = match result {
+            st.status = match &result {
+                Ok(()) if st.downloads.current_update => format!("{title} atualizado"),
                 Ok(()) => format!("{title} instalado"),
                 Err(e) => format!("Falha ao instalar: {e}"),
             };
+            let was_update = st.downloads.current_update;
+            if result.is_ok() {
+                st.updates.remove(&app);
+            }
+            match result {
+                Ok(()) if was_update => st.notify("installed", "Atualização concluída".into(), format!("{title} foi atualizado"), super::notices::Target::Game(app.clone())),
+                Ok(()) => st.notify("installed", "Instalação concluída".into(), format!("{title} está pronto para jogar"), super::notices::Target::Game(app.clone())),
+                Err(e) => st.notify("error", format!("Falha ao instalar {title}"), e, super::notices::Target::Game(app.clone())),
+            }
         }
         Msg::Launched(game) => {
             st.finish_task();
@@ -80,6 +97,28 @@ fn handle(st: &mut State, msg: Msg) {
             st.finish_task();
             st.store.load(url);
         }
+        Msg::Friends(Ok(list)) => st.friends_loaded(list),
+        Msg::Friends(Err(e)) => {
+            st.social.status = e;
+        }
+        Msg::FriendAnswered(result) => {
+            match result {
+                Ok(message) => {
+                    st.social.status = message;
+                    st.refresh_friends();
+                }
+                Err(e) => st.social.status = e,
+            }
+        }
+        Msg::Social(event) => st.handle_social(event),
+        Msg::ChatHistory(id, history) => st.apply_history(id, history),
+        Msg::StoreGraphql(id, result) => st.store_graphql_done(id, result),
+        Msg::StoreFree(result) => st.store_free_done(result),
+        Msg::AutoClaimFree(result) => st.auto_claim_done(result),
+        Msg::NoticeClicked(id) => st.notice_activated(id),
+        Msg::Updates(result) => st.updates_done(result),
+        Msg::StoreProduct(id, result) => st.store_product_done(id, result),
+        Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
         Msg::Error(e) => {
             st.finish_task();
             st.status = e;
@@ -95,16 +134,35 @@ pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, sta
     let mut first_tick = true;
     timer.start(TimerMode::Repeated, POLL_INTERVAL, move || {
         let Some(ui) = weak.upgrade() else { return };
+        // Maximizar também pode vir do sistema (Win+↑, encaixe na borda da tela).
+        let maximized = ui.window().is_maximized();
+        if ui.get_window_maximized() != maximized {
+            ui.set_window_maximized(maximized);
+        }
         if std::mem::take(&mut first_tick) {
             ui.set_startup(format!("abriu em {} ms", started.elapsed().as_millis()).into());
         }
         let mut st = st.borrow_mut();
+        st.window_focused = {
+            use slint::winit_030::WinitWindowAccessor;
+            ui.window().with_winit_window(|w| w.has_focus()).unwrap_or(true)
+        };
+        if std::mem::take(&mut st.raise_window) {
+            ui.window().set_minimized(false);
+            use slint::winit_030::WinitWindowAccessor;
+            ui.window().with_winit_window(|w| w.focus_window());
+        }
         let mut changed = false;
         while let Ok(msg) = rx.try_recv() {
             handle(&mut st, msg);
             changed = true;
         }
-        let store_visible = st.store_open && st.session.is_some();
+        st.tick_social();
+        st.sample_download();
+        st.check_free_games();
+        st.check_updates();
+        // A página web só aparece no checkout; a vitrine é nativa.
+        let store_visible = st.store_open && st.storefront.web && st.session.is_some();
         if let Err(e) = st.store.tick(&ui, store_visible) {
             st.store_open = false;
             st.status = e;

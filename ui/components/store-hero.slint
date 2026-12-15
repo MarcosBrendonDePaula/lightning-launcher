@@ -1,0 +1,265 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "../icons.slint";
+import { StoreItem } from "../models.slint";
+import { BigButton, GhostButton } from "buttons.slint";
+import { Eyebrow, Skeleton, StrikePrice } from "store-bits.slint";
+
+// Ponto "ao vivo": pulsa enquanto a oferta grátis está valendo.
+component LiveDot inherits Rectangle {
+    in property <bool> live;
+    property <float> beat: root.live ? Math.mod(animation-tick() / Theme.pulse-period, 1) : 0;
+    width: Theme.store-live-dot * 2;
+    horizontal-stretch: 0;
+    if root.live: Rectangle {
+        width: Theme.store-live-dot * (1 + root.beat);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.live.with-alpha(0.5 * (1 - root.beat));
+    }
+    Rectangle {
+        width: Theme.store-live-dot;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.live ? Theme.live : Theme.text-dim;
+    }
+}
+
+// Miniatura que troca o destaque; a barra mostra quanto falta para a troca automática.
+component HeroThumb inherits Rectangle {
+    in property <StoreItem> item;
+    in property <bool> active;
+    in property <bool> tight;
+    in property <float> progress;
+    callback clicked();
+
+    width: root.tight ? Theme.store-thumb-tight : Theme.store-thumb-width;
+    height: self.width * Theme.store-wide-aspect;
+    border-radius: Theme.radius-md;
+    background: Theme.empty-cover;
+    clip: true;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: Theme.shadow-blur;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.item.image;
+        image-fit: cover;
+    }
+    Rectangle {
+        background: root.active || touch.has-hover ? transparent : Theme.thumb-veil;
+        animate background { duration: Theme.normal; }
+    }
+    if !root.tight: Rectangle {
+        y: parent.height - self.height;
+        height: label.preferred-height + Theme.space-sm;
+        background: Theme.thumb-veil;
+        label := Eyebrow {
+            x: Theme.space-sm;
+            text: root.item.free-now ? "AGORA" : root.item.upcoming ? "EM BREVE" : "GRÁTIS";
+            color: root.active ? Theme.text : Theme.text-muted;
+        }
+    }
+    if root.active: Rectangle {
+        x: 0;
+        y: parent.height - self.height;
+        width: parent.width * root.progress;
+        height: Theme.selection-bar;
+        background: Theme.accent;
+    }
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: root.active ? Theme.outline : Theme.hairline;
+        border-color: root.active || touch.has-hover ? Theme.focus-ring : Theme.cover-border;
+        animate border-color { duration: Theme.fast; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Destaque do topo: os jogos grátis em rodízio, com a arte fundida ao painel.
+export component StoreHero inherits Rectangle {
+    in property <[StoreItem]> items;
+    in property <bool> compact;
+    // Bem estreito (painel de amigos aberto na janela mínima): some o que não cabe.
+    in property <bool> tight;
+    callback open(id: string);
+    callback checkout(id: string);
+
+    property <int> picked;
+    property <int> current: clamp(root.picked, 0, max(0, root.items.length - 1));
+    property <StoreItem> item: root.items[root.current];
+    property <bool> many: root.items.length > 1;
+    // O rodízio para enquanto o ponteiro está no destaque, para o botão não trocar sob o clique.
+    property <bool> paused: area.has-hover;
+    property <duration> started;
+    property <float> progress: root.many && !root.paused ? clamp((animation-tick() - root.started) / Theme.store-hero-dwell, 0, 1) : 0;
+    property <bool> due: root.progress >= 1;
+    property <length> art-width: min(root.height / Theme.store-wide-aspect, root.width * Theme.store-hero-art-share);
+    property <length> copy-width: root.width - root.art-width * (1 - Theme.store-hero-overlap) - Theme.space-xl;
+
+    function pick(index: int) {
+        root.picked = index;
+        root.started = animation-tick();
+    }
+    changed due => {
+        if root.due { root.pick(Math.mod(root.current + 1, root.items.length)); }
+    }
+    changed paused => { root.started = animation-tick(); }
+    init => { root.started = animation-tick(); }
+
+    border-radius: Theme.radius-lg;
+    background: Theme.store-hero-surface;
+    clip: true;
+    drop-shadow-color: area.has-hover ? Theme.glow : Theme.shadow;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-offset-y: area.has-hover ? 0 : Theme.shadow-offset;
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(root.item.id); }
+
+        // Arte: uma camada por jogo, para a troca ser um fundido.
+        Rectangle {
+            x: root.width - root.art-width;
+            width: root.art-width;
+            clip: true;
+            for entry[index] in root.items: Image {
+                width: parent.width * (area.has-hover ? Theme.store-zoom : 1);
+                height: parent.height * (area.has-hover ? Theme.store-zoom : 1);
+                source: entry.image;
+                image-fit: cover;
+                opacity: index == root.current ? 1 : 0;
+                animate opacity { duration: Theme.slide; easing: ease-in-out; }
+                animate width, height { duration: Theme.slide; easing: ease-out; }
+            }
+            Rectangle { background: Theme.store-hero-fade; }
+            Rectangle { background: Theme.store-hero-floor; }
+        }
+
+        VerticalLayout {
+            x: Theme.space-xl;
+            width: root.copy-width;
+            alignment: center;
+            spacing: root.compact ? Theme.space-md : Theme.space-lg;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-xs;
+                LiveDot { live: root.item.free-now && !root.item.owned; }
+                Eyebrow {
+                    text: root.item.owned ? "JÁ É SEU" : root.item.free-now ? "GRÁTIS AGORA" : root.item.upcoming ? "EM BREVE" : "OFERTA";
+                    color: root.item.free-now && !root.item.owned ? Theme.live : Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                Eyebrow {
+                    text: "  ·  GRÁTIS DA SEMANA";
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: root.tight ? Theme.font-heading : root.compact ? Theme.font-display : Theme.font-hero;
+                font-weight: Theme.weight-heavy;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 2.5 * self.font-size;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-md;
+                if root.item.badge != "" || root.item.owned: Rectangle {
+                    width: pill.preferred-width + 2 * Theme.space-md;
+                    height: Theme.chip-height;
+                    border-radius: self.height / 2;
+                    border-width: Theme.hairline;
+                    border-color: Theme.accent;
+                    background: Theme.accent-soft;
+                    pill := Text {
+                        text: root.item.owned ? "Já está na sua biblioteca" : root.item.badge;
+                        color: Theme.free-ink;
+                        font-size: Theme.font-md;
+                        font-weight: Theme.weight-medium;
+                    }
+                }
+                if !root.item.owned && root.item.original != "": StrikePrice {
+                    text: root.item.original;
+                    font-size: Theme.font-md;
+                }
+                if !root.item.owned && !root.item.free-now && root.item.price != "Grátis": Text {
+                    text: root.item.price;
+                    color: Theme.text;
+                    font-size: Theme.font-lg;
+                    font-weight: Theme.weight-bold;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-md;
+                if root.item.free-now && !root.item.owned: BigButton {
+                    text: "Resgatar grátis";
+                    icon: Icons.bolt;
+                    clicked => { root.checkout(root.item.id); }
+                }
+                if !root.tight || !(root.item.free-now && !root.item.owned): GhostButton {
+                    text: root.item.free-now && !root.item.owned ? "Ver detalhes" : "Ver a página do jogo";
+                    clicked => { root.open(root.item.id); }
+                }
+            }
+        }
+
+        if root.many: HorizontalLayout {
+            x: root.width - self.width - Theme.space-lg;
+            y: root.height - self.height - Theme.space-lg;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            spacing: Theme.space-sm;
+            for entry[index] in root.items: HeroThumb {
+                item: entry;
+                tight: root.tight;
+                active: index == root.current;
+                progress: root.progress;
+                clicked => { root.pick(index); }
+            }
+        }
+
+        Rectangle {
+            border-radius: root.border-radius;
+            border-width: Theme.hairline;
+            border-color: area.has-hover ? Theme.focus-ring : Theme.cover-border;
+            animate border-color { duration: Theme.normal; }
+        }
+    }
+}
+
+// Esqueleto do destaque enquanto a loja responde.
+export component StoreHeroSkeleton inherits Rectangle {
+    border-radius: Theme.radius-lg;
+    border-width: Theme.hairline;
+    border-color: Theme.border;
+    background: Theme.store-hero-surface;
+    clip: true;
+
+    Skeleton {
+        x: parent.width - self.width;
+        width: min(root.height / Theme.store-wide-aspect, root.width * Theme.store-hero-art-share);
+        border-radius: 0;
+    }
+    VerticalLayout {
+        x: Theme.space-xl;
+        width: root.width / 3;
+        alignment: center;
+        spacing: Theme.space-lg;
+        Rectangle { height: Theme.font-xs; Skeleton { x: 0; width: parent.width / 2; } }
+        Skeleton { height: Theme.font-hero; }
+        Rectangle { height: Theme.chip-height; Skeleton { x: 0; width: parent.width * 0.7; border-radius: self.height / 2; } }
+        Rectangle { height: Theme.big-button-height; Skeleton { x: 0; width: Theme.big-button-min-width; } }
+    }
+}

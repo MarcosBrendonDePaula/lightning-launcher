@@ -76,8 +76,11 @@ export component GamePage inherits Rectangle {
     in property <float> progress;
     in property <string> progress-text;
     in property <string> phase;
-    in-out property <string> install-dir;
+    // Para onde o jogo vai (pasta de biblioteca padrão + nome do jogo).
+    in property <string> install-path;
+    callback open-settings();
     callback play();
+    callback update();
     callback install();
     callback cancel();
     callback open-folder();
@@ -116,6 +119,13 @@ export component GamePage inherits Rectangle {
                     icon: Icons.play;
                     base: Theme.play;
                     clicked => { root.play(); }
+                }
+                if root.idle-installed && root.game.update-available: BigButton {
+                    text: root.game.update-queued ? "NA FILA" : "ATUALIZAR";
+                    icon: Icons.download;
+                    base: Theme.raised;
+                    enabled: !root.game.update-queued;
+                    clicked => { root.update(); }
                 }
                 if root.idle-missing: BigButton {
                     text: "INSTALAR";
@@ -161,12 +171,16 @@ export component GamePage inherits Rectangle {
             spacing: Theme.space-md;
             alignment: start;
             Caption {
-                text: root.can-install ? "PASTA DE INSTALAÇÃO" : "AGUARDE A INSTALAÇÃO ATUAL TERMINAR";
+                text: root.can-install ? "SERÁ INSTALADO EM  " + root.install-path : "NA FILA DE DOWNLOADS";
                 vertical-alignment: center;
+                overflow: elide;
             }
-            if root.can-install: TextField {
-                width: Theme.install-dir-width;
-                text <=> root.install-dir;
+            if root.can-install: Text {
+                text: "Gerenciar pastas";
+                color: link.has-hover ? Theme.text : Theme.focus-ring;
+                font-size: Theme.font-sm;
+                vertical-alignment: center;
+                link := TouchArea { mouse-cursor: pointer; clicked => { root.open-settings(); } }
             }
         }
 

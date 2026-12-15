@@ -39,6 +39,7 @@ impl FileEntry {
     }
 }
 
+#[derive(Clone, PartialEq)]
 pub struct ChunkPart {
     pub guid: Guid,
     pub offset: u32,

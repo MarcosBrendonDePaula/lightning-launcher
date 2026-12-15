@@ -3,7 +3,8 @@
 use super::format;
 use super::state::{Models, State};
 use crate::epic::{self, Game};
-use crate::{AppWindow, DownloadJob, GameDetails, InfoItem};
+use crate::{AppWindow, DownloadJob, FriendItem, GameDetails, InfoItem};
+use slint::SharedString;
 use slint::{Model, ModelRc, VecModel};
 use std::sync::atomic::Ordering;
 
@@ -15,11 +16,62 @@ pub fn attach_models(ui: &AppWindow, models: &Models) {
     ui.set_current_details(ModelRc::from(models.details.clone()));
 }
 
+pub fn attach_store(ui: &AppWindow, models: &super::storefront::StoreModels) {
+    ui.set_store_free(ModelRc::from(models.free.clone()));
+    ui.set_store_deals(ModelRc::from(models.deals.clone()));
+    ui.set_store_news(ModelRc::from(models.news.clone()));
+    ui.set_store_results(ModelRc::from(models.results.clone()));
+}
+
+pub fn attach_social(ui: &AppWindow, models: &super::social::SocialModels) {
+    ui.set_friends(ModelRc::from(models.friends.clone()));
+    ui.set_friend_requests(ModelRc::from(models.requests.clone()));
+    ui.set_friend_requests_sent(ModelRc::from(models.sent.clone()));
+    ui.set_chat_lines(ModelRc::from(models.chat.clone()));
+}
+
 pub fn sync(ui: &AppWindow, st: &mut State) {
     sync_session(ui, st);
     sync_library(ui, st);
     sync_job(ui, st);
     sync_current(ui, st);
+    sync_social(ui, st);
+    sync_store(ui, st);
+}
+
+fn sync_store(ui: &AppWindow, st: &State) {
+    let sf = &st.storefront;
+    ui.set_store_web(sf.web);
+    ui.set_auto_claim(st.settings.auto_claim_free);
+    ui.set_notify_online(st.settings.notify_friend_online);
+    ui.set_notices_unread(st.notices.unread());
+    ui.set_libraries_open(st.libraries.dialog_open);
+    ui.set_libraries_status(SharedString::from(st.libraries.status.as_str()));
+    ui.set_install_library(st.libraries.target as i32);
+    ui.set_library_view(st.libraries.view as i32);
+    ui.set_install_dialog_open(st.libraries.install_dialog);
+    ui.set_downloads_open(st.downloads.page_open);
+    ui.set_auto_update(!st.settings.manual_updates);
+    ui.set_queue_count(st.downloads.queue.len() as i32);
+    ui.set_library_checked(st.libraries.checked.len() as i32);
+    ui.set_install_path(SharedString::from(st.install_target().map(|p| p.display().to_string()).unwrap_or_default()));
+    ui.set_store_loading(sf.loading > 0);
+    ui.set_store_status(SharedString::from(sf.status.as_str()));
+    ui.set_store_query(SharedString::from(sf.search.as_str()));
+    ui.set_store_detail_open(sf.detail.is_some());
+    ui.set_store_detail(st.store_detail());
+}
+
+fn sync_social(ui: &AppWindow, st: &State) {
+    let social = &st.social;
+    ui.set_friends_open(social.panel_open);
+    ui.set_friends_online(social.online_count());
+    ui.set_friends_unread(social.unread_total());
+    ui.set_social_connected(social.connected);
+    ui.set_social_status(social.status.clone().into());
+    let friend = social.open_friend();
+    ui.set_chat_open(friend.is_some());
+    ui.set_chat_friend(friend.unwrap_or_else(FriendItem::default));
 }
 
 fn sync_session(ui: &AppWindow, st: &State) {
@@ -40,7 +92,9 @@ fn sync_library(ui: &AppWindow, st: &State) {
 }
 
 fn sync_job(ui: &AppWindow, st: &State) {
-    ui.set_can_install(st.job.is_none());
+    // Com fila, só não dá para pedir de novo o jogo que já está baixando ou esperando.
+    let busy_app = |app: &str| st.job.as_ref().is_some_and(|(a, _)| a == app) || st.downloads.queue.iter().any(|p| p.app == app);
+    ui.set_can_install(st.selected.as_deref().is_none_or(|app| !busy_app(app)));
     let Some((app, progress)) = &st.job else {
         ui.set_job(DownloadJob::default());
         return;
@@ -53,6 +107,11 @@ fn sync_job(ui: &AppWindow, st: &State) {
     ui.set_job_progress(done as f32 / total as f32);
     ui.set_job_text(format!("{} / {}", format::size(done), format::size(total)).into());
     ui.set_job_phase(progress.phase.lock().unwrap().clone().into());
+    let (speed, peak, eta) = st.download_stats();
+    ui.set_job_speed(speed.into());
+    ui.set_job_peak(peak.into());
+    ui.set_job_eta(eta.into());
+    ui.set_job_image(st.heroes.get(app).or_else(|| st.covers.get(app)).cloned().unwrap_or_default());
 }
 
 fn sync_current(ui: &AppWindow, st: &mut State) {
@@ -60,9 +119,6 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         ui.set_current(GameDetails::default());
         return;
     };
-    if let Some(dir) = st.pending_install_dir.take() {
-        ui.set_install_dir(dir.into());
-    }
     let installed = st.installed.contains_key(&game.app_name);
     if !installed {
         st.request_sizes(&game);
@@ -77,6 +133,8 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         hero: st.heroes.get(app).or_else(|| st.covers.get(app)).cloned().unwrap_or_default(),
         installed,
         installing: st.job.as_ref().is_some_and(|(job_app, _)| job_app == app),
+        update_available: installed && st.updates.contains(app.as_str()),
+        update_queued: st.downloads.queue.iter().any(|p| p.app == *app),
     });
     set_if_changed(&st.models.stats, stats(st, &game));
     set_if_changed(&st.models.details, details(st, &game));

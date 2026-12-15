@@ -3,6 +3,8 @@ import { Theme } from "../theme.slint";
 import { Icon, Icons } from "../icons.slint";
 import { IconButton, TabButton } from "../components/buttons.slint";
 import { MenuGroup, MenuStrip, PopupMenu } from "../components/menu.slint";
+import { NoticeItem } from "../models.slint";
+import { ScrollView } from "std-widgets.slint";
 
 // Nome da conta com um menu suspenso próprio.
 component AccountChip inherits Rectangle {
@@ -56,6 +58,192 @@ component AccountChip inherits Rectangle {
     }
 }
 
+// Sino com contador; a lista abre num balão logo abaixo.
+component NoticeBell inherits Rectangle {
+    in property <[NoticeItem]> notices;
+    in property <int> unread;
+    callback opened();
+    callback activated(id: int);
+
+    width: Theme.control-height + Theme.space-sm;
+    background: touch.has-hover ? Theme.hover : transparent;
+    Icon { commands: Icons.bell; color: root.unread > 0 ? Theme.text : Theme.text-muted; }
+    if root.unread > 0: Rectangle {
+        x: parent.width / 2 + 2px;
+        y: parent.height / 2 - Theme.badge-size + 4px;
+        min-width: Theme.badge-size - 4px;
+        height: Theme.badge-size - 4px;
+        border-radius: self.height / 2;
+        background: Theme.accent;
+        Text {
+            text: root.unread > 9 ? "9+" : root.unread;
+            color: Theme.text-on-accent;
+            font-size: Theme.font-xs;
+            font-weight: Theme.weight-bold;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            popup.show();
+            root.opened();
+        }
+    }
+
+    popup := PopupWindow {
+        x: root.width - Theme.notices-width;
+        y: root.height;
+        width: Theme.notices-width;
+        height: min(Theme.notices-max-height, list.preferred-height + Theme.shelf-heading-height + 2 * Theme.space-sm);
+        Rectangle {
+            background: Theme.overlay;
+            border-radius: Theme.radius-lg;
+            border-width: Theme.hairline;
+            border-color: Theme.border;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: Theme.shadow-blur;
+            VerticalLayout {
+                padding: Theme.space-sm;
+                Text {
+                    height: Theme.shelf-heading-height;
+                    text: "NOTIFICAÇÕES";
+                    color: Theme.text-dim;
+                    font-size: Theme.font-xs;
+                    font-weight: Theme.weight-bold;
+                    letter-spacing: Theme.label-tracking;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+                ScrollView {
+                    list := VerticalLayout {
+                        alignment: start;
+                        if root.notices.length == 0: Text {
+                            text: "Nada por aqui ainda.";
+                            color: Theme.text-dim;
+                            font-size: Theme.font-sm;
+                            horizontal-alignment: center;
+                        }
+                        for n in root.notices: Rectangle {
+                            height: row.preferred-height;
+                            border-radius: Theme.radius-md;
+                            background: item-touch.has-hover ? Theme.hover : transparent;
+                            row := HorizontalLayout {
+                                padding: Theme.space-sm;
+                                spacing: Theme.space-md;
+                                VerticalLayout {
+                                    alignment: start;
+                                    Icon {
+                                        commands: n.icon == "message" ? Icons.chat
+                                            : n.icon == "request" || n.icon == "online" ? Icons.users
+                                            : n.icon == "free" ? Icons.gift
+                                            : n.icon == "installed" ? Icons.check
+                                            : n.icon == "error" ? Icons.close : Icons.bell;
+                                        color: n.icon == "error" ? Theme.danger : n.read ? Theme.text-muted : Theme.accent;
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: n.title;
+                                        color: Theme.text;
+                                        font-size: Theme.font-md;
+                                        font-weight: n.read ? 400 : Theme.weight-medium;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: n.body;
+                                        color: Theme.text-dim;
+                                        font-size: Theme.font-sm;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                            item-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.activated(n.id); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Espaço vazio da barra que arrasta a janela; duplo clique maximiza.
+component DragArea inherits TouchArea {
+    callback action(id: string);
+    horizontal-stretch: 1;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.action("win-drag");
+        }
+    }
+    double-clicked => { root.action("win-max"); }
+}
+
+// Botão de minimizar, maximizar ou fechar.
+component WindowButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> danger;
+    callback clicked();
+    width: Theme.window-button-width;
+    background: touch.pressed ? (root.danger ? Theme.window-close-hover.darker(20%) : Theme.overlay)
+        : touch.has-hover ? (root.danger ? Theme.window-close-hover : Theme.hover) : transparent;
+    Icon {
+        commands: root.icon;
+        size: Theme.icon-sm;
+        color: touch.has-hover && root.danger ? Theme.text-on-accent : Theme.text-muted;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Abre e fecha o painel de amigos; mostra quantos estão online e as mensagens não lidas.
+component FriendsButton inherits Rectangle {
+    in property <bool> active;
+    in property <int> online;
+    in property <int> unread;
+    callback clicked();
+
+    min-width: content.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-sm;
+    background: root.active ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+
+    content := HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-sm;
+        Icon { commands: Icons.users; color: root.active ? Theme.text : Theme.text-muted; }
+        Text {
+            text: "AMIGOS · " + root.online;
+            color: root.active || touch.has-hover ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-md;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+        }
+        if root.unread > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                min-width: Theme.badge-size;
+                height: Theme.badge-size;
+                border-radius: self.height / 2;
+                background: Theme.accent;
+                Text {
+                    text: root.unread > 99 ? "99+" : root.unread;
+                    color: Theme.text-on-accent;
+                    font-size: Theme.font-xs;
+                    font-weight: Theme.weight-bold;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // Topo da janela: barra de menus e, abaixo, as abas principais.
 // Toda escolha sai por `action` com o id do item.
 export component TopBar inherits Rectangle {
@@ -66,29 +254,43 @@ export component TopBar inherits Rectangle {
     in property <bool> downloading;
     in property <bool> installed-only;
     in property <bool> store-active;
+    in property <bool> friends-open;
+    in property <bool> auto-claim;
+    in property <bool> maximized;
+    in property <bool> notify-online;
+    in property <[NoticeItem]> notices;
+    in property <int> notices-unread;
+    callback notices-opened();
+    callback notice-activated(id: int);
+    in property <int> friends-online;
+    in property <int> friends-unread;
     callback action(id: string);
 
     property <[MenuGroup]> menus: [
         {
-            title: "Fast Launcher",
+            title: "Lightning",
             entries: [
                 { id: "refresh", label: "Atualizar biblioteca" },
+                { id: "settings", label: "Configurações…" },
+                { id: "auto-claim", label: "Resgatar jogos grátis automaticamente", checked: root.auto-claim },
                 { id: "account", label: "Conta", has-submenu: true },
                 { id: "account-name", parent: "account", label: "Conectado como " + root.display-name, disabled: true },
                 { id: "logout", parent: "account", label: "Sair da conta" },
                 { separator: true },
-                { id: "quit", label: "Fechar o Fast Launcher" },
+                { id: "quit", label: "Fechar o Lightning" },
             ],
         },
         {
             title: "Exibir",
             entries: [
                 { id: "home", label: "Início da biblioteca" },
+                { id: "friends", label: "Amigos", checked: root.friends-open },
+                { id: "notify-online", label: "Avisar quando amigos ficarem online", checked: root.notify-online },
                 { id: "filter", label: "Filtrar jogos", has-submenu: true },
                 { id: "filter-all", parent: "filter", label: "Todos os jogos", checked: !root.installed-only },
                 { id: "filter-installed", parent: "filter", label: "Somente instalados", checked: root.installed-only },
                 { separator: true },
-                { id: "downloads", label: "Download em andamento", disabled: !root.downloading },
+                { id: "downloads", label: "Downloads" },
             ],
         },
         {
@@ -104,7 +306,7 @@ export component TopBar inherits Rectangle {
         {
             title: "Ajuda",
             entries: [
-                { id: "about", label: "Sobre o Fast Launcher" },
+                { id: "about", label: "Sobre o Lightning" },
             ],
         },
     ];
@@ -118,13 +320,12 @@ export component TopBar inherits Rectangle {
             background: Theme.chrome;
             HorizontalLayout {
                 padding-left: Theme.space-xl;
-                padding-right: Theme.space-md;
                 Icon { commands: Icons.bolt; filled: true; color: Theme.accent; }
                 MenuStrip {
                     menus: root.menus;
                     activated(id) => { root.action(id); }
                 }
-                Rectangle { horizontal-stretch: 1; }
+                DragArea { action(id) => { root.action(id); } }
                 if root.busy: VerticalLayout {
                     alignment: center;
                     Spinner {
@@ -133,10 +334,22 @@ export component TopBar inherits Rectangle {
                         indeterminate: true;
                     }
                 }
+                NoticeBell {
+                    notices: root.notices;
+                    unread: root.notices-unread;
+                    opened => { root.notices-opened(); }
+                    activated(id) => { root.notice-activated(id); }
+                }
                 AccountChip {
                     display-name: root.display-name;
                     activated(id) => { root.action(id); }
                 }
+                WindowButton { icon: Icons.win-minimize; clicked => { root.action("win-min"); } }
+                WindowButton {
+                    icon: root.maximized ? Icons.win-restore : Icons.win-maximize;
+                    clicked => { root.action("win-max"); }
+                }
+                WindowButton { icon: Icons.close; danger: true; clicked => { root.action("win-close"); } }
             }
         }
 
@@ -147,7 +360,7 @@ export component TopBar inherits Rectangle {
             spacing: Theme.space-lg;
             if root.game-open || root.store-active: IconButton {
                 icon: Icons.chevron-left;
-                clicked => { root.action("home"); }
+                clicked => { root.action(root.store-active ? "store-back" : "home"); }
             }
             TabButton {
                 font-size: Theme.font-xl;
@@ -161,7 +374,13 @@ export component TopBar inherits Rectangle {
                 active: !root.store-active;
                 clicked => { root.action("home"); }
             }
-            Rectangle { horizontal-stretch: 1; }
+            DragArea { action(id) => { root.action(id); } }
+            FriendsButton {
+                active: root.friends-open;
+                online: root.friends-online;
+                unread: root.friends-unread;
+                clicked => { root.action("friends"); }
+            }
         }
     }
     Rectangle {
