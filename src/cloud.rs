@@ -304,16 +304,21 @@ fn build_upload(app: &str, feature_level: u32, files: &[(String, Vec<u8>)]) -> R
 /// Envia os saves locais para a nuvem como um save novo (os anteriores continuam lá).
 pub fn upload(s: &Session, g: &Game, install_dir: Option<&Path>) -> Result<String, String> {
     let folder = save_folder(s, g, install_dir)?.ok_or("o jogo não informa a pasta de saves")?;
-    let files = collect_files(&folder)?;
+    upload_dir(s, &g.app_name, &folder)
+}
+
+/// Envia o conteúdo de `folder` como o save mais novo do jogo `app`.
+pub fn upload_dir(s: &Session, app: &str, folder: &Path) -> Result<String, String> {
+    let files = collect_files(folder)?;
     if files.is_empty() {
         return Err(format!("não há saves em {}", folder.display()));
     }
     // Mantém o nível do formato que o jogo já usa na nuvem (ou o atual, 18).
-    let level = latest(s, &g.app_name).ok().flatten().map_or(18, |c| c.manifest.feature_level.max(18));
-    let (_, uploads) = build_upload(&g.app_name, level, &files)?;
+    let level = latest(s, app).ok().flatten().map_or(18, |c| c.manifest.feature_level.max(18));
+    let (_, uploads) = build_upload(app, level, &files)?;
     let names: Vec<&str> = uploads.iter().map(|(n, _)| n.as_str()).collect();
     let links: Value = client()
-        .post(format!("{BASE}/{}/{}/", s.account_id, g.app_name))
+        .post(format!("{BASE}/{}/{app}/", s.account_id))
         .bearer_auth(&s.access_token)
         .json(&serde_json::json!({ "files": names }))
         .send()
@@ -373,6 +378,32 @@ mod tests {
         assert!(s.ends_with(r"Jogo\abc\Saves") && !s.contains('{'));
         let p = expand("{InstallDir}/save", "x", Some(Path::new(r"D:\Jogos\X")));
         assert_eq!(p, PathBuf::from(r"D:\Jogos\X\save"));
+    }
+
+    /// Envio de verdade, sem mudar o conteúdo: baixa o save mais novo, envia o mesmo
+    /// conteúdo como save novo e confere que o novo mais recente é idêntico.
+    /// `cargo test live_cloud_upload -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_cloud_upload_roundtrip() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let app = games_with_saves(&s).expect("lista").into_iter().next().expect("nenhum save na nuvem");
+        let before = latest(&s, &app).unwrap().expect("sem save");
+        let tmp = std::env::temp_dir().join(format!("lightning-upload-{}", std::process::id()));
+        let (a, b) = (tmp.join("antes"), tmp.join("depois"));
+        restore(&before, &a).expect("baixar o save atual");
+        println!("save atual: {} ({} arquivos)", before.date, before.file_count());
+        println!("{}", upload_dir(&s, &app, &a).expect("enviar"));
+        let after = latest(&s, &app).unwrap().expect("sem save depois");
+        println!("novo mais recente: {} ({} arquivos)", after.date, after.file_count());
+        assert!(after.date > before.date, "o envio deveria virar o save mais novo");
+        restore(&after, &b).expect("baixar o enviado");
+        for (name, data) in collect_files(&a).unwrap() {
+            let got = std::fs::read(b.join(name.replace('/', "\\"))).expect("arquivo enviado");
+            assert_eq!(got, data, "{name} mudou no caminho");
+        }
+        println!("conteúdo idêntico depois do envio");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// Só lê: baixa o save mais novo do primeiro jogo com saves e confere os pedaços.

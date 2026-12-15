@@ -630,16 +630,22 @@ fn group_members(s: &Session, id: &str) -> Result<Vec<String>, String> {
 
 /// Cria um grupo com os amigos escolhidos (eles recebem o convite).
 pub fn create_group(s: &Session, title: &str, members: &[String]) -> Result<(), String> {
-    let body = serde_json::json!({ "title": title, "members": members, "type": "group" });
-    client()
+    // Quem cria precisa estar na lista de membros (exigência do serviço de chat).
+    let mut all: Vec<&str> = vec![s.account_id.as_str()];
+    all.extend(members.iter().map(String::as_str).filter(|m| *m != s.account_id));
+    let body = serde_json::json!({ "title": title, "members": all, "type": "group" });
+    let resp = client()
         .post(format!("{CHAT}/conversations?invite=true"))
         .bearer_auth(&s.access_token)
         .header("X-Epic-Agent", "epic-social")
         .json(&body)
         .send()
-        .and_then(|r| r.error_for_status())
-        .map(|_| ())
-        .map_err(|e| format!("não consegui criar o grupo: {e}"))
+        .map_err(|e| format!("não consegui criar o grupo: {e}"))?;
+    if resp.status().is_success() {
+        return Ok(());
+    }
+    let status = resp.status();
+    Err(format!("não consegui criar o grupo ({status}): {}", resp.text().unwrap_or_default().chars().take(300).collect::<String>()))
 }
 
 /// Mensagens de uma conversa, da mais antiga para a mais recente: (minha?, quem, texto).
@@ -798,5 +804,31 @@ mod tests {
         }
         let _ = cmd.send(Cmd::Stop);
         assert_eq!(first, "conectado");
+    }
+
+    /// Social de verdade (autorizado pelo usuário): convite para o copaia, grupo de teste
+    /// com ele e mensagem no grupo, conferidos pela API. `cargo test live_social -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_social_invite_and_group() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let friends = fetch_friends(&s).expect("amigos");
+        let copaia = friends.friends.iter().find(|f| f.name.eq_ignore_ascii_case("copaia")).expect("copaia na lista");
+        let mut chat = Chat::new(s.clone());
+        // O convite já foi testado (está no histórico da conversa); não manda de novo.
+        let invite = "🎮 Bora jogar Among Us? (lightning-invite:963137e4c29d4c79a81323b8fab03a40) [teste do Lightning]";
+        let dm = fetch_history(&s, &copaia.id).expect("histórico");
+        assert!(dm.iter().any(|(mine, t)| *mine && t == invite), "o convite deveria estar no histórico");
+        println!("convite está no histórico da conversa com {}", copaia.name);
+
+        create_group(&s, "Lightning teste", &[copaia.id.clone()]).expect("criar grupo");
+        let groups = fetch_groups(&s).expect("grupos");
+        let group = groups.iter().find(|g| g.title == "Lightning teste").expect("grupo criado");
+        println!("grupo criado: {} membros {:?}", group.title, group.members.len());
+        let text = "Grupo de teste do Lightning 👋";
+        chat.send(&format!("g:{}", group.id), text).expect("mensagem no grupo");
+        let msgs = fetch_group_history(&s, &group.id).expect("histórico do grupo");
+        assert!(msgs.iter().any(|(mine, _, t)| *mine && t == text), "a mensagem deveria estar no grupo");
+        println!("mensagem do grupo no servidor ({} mensagens)", msgs.len());
     }
 }
