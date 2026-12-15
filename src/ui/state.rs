@@ -49,6 +49,8 @@ pub enum Msg {
     StoreProduct(String, Result<crate::storefront::Product, String>),
     StoreImage(String, super::storefront::Shape, super::images::Pixels),
     ChatHistory(String, Result<Vec<(bool, String)>, String>),
+    /// Texto para a barra de status, sem mexer no indicador de ocupado.
+    Status(String),
     Error(String),
 }
 

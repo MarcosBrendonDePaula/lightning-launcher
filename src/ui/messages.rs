@@ -85,6 +85,18 @@ fn handle(st: &mut State, msg: Msg) {
             };
             if result.is_ok() {
                 st.updates.remove(&app);
+                // Primeira instalação (ou versão nova): roda os pré-requisitos do jogo, se houver.
+                if matches!(kind, super::downloads::Kind::Install | super::downloads::Kind::Update) {
+                    let (tx, app2) = (st.tx.clone(), app.clone());
+                    std::thread::spawn(move || {
+                        let msg = match install::run_prereqs(&app2) {
+                            Ok(true) => Msg::Status("Pré-requisitos do jogo instalados".into()),
+                            Ok(false) => return,
+                            Err(e) => Msg::Status(e),
+                        };
+                        let _ = tx.send(msg);
+                    });
+                }
             }
             match result {
                 Ok(()) if kind == super::downloads::Kind::Move => st.notify("installed", "Jogo movido".into(), format!("{title} está na nova pasta"), super::notices::Target::Game(app.clone())),
@@ -136,6 +148,7 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::Updates(result) => st.updates_done(result),
         Msg::StoreProduct(id, result) => st.store_product_done(id, result),
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
+        Msg::Status(text) => st.status = text,
         Msg::Error(e) => {
             st.finish_task();
             st.status = e;

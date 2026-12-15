@@ -20,6 +20,14 @@ pub struct Installed {
     pub launch_command: String,
     pub version: String,
     pub size: u64,
+    /// Instalador de pré-requisitos do jogo (relativo à pasta) e seus argumentos.
+    #[serde(default)]
+    pub prereq_path: String,
+    #[serde(default)]
+    pub prereq_args: String,
+    /// Já rodou o instalador de pré-requisitos desta versão.
+    #[serde(default)]
+    pub prereq_done: bool,
 }
 
 pub fn installed() -> HashMap<String, Installed> {
@@ -267,6 +275,9 @@ fn record_install(g: &Game, dir: &Path, m: &Manifest, raw: &[u8]) {
             launch_command: m.launch_command.clone(),
             version: m.build_version.clone(),
             size: m.install_size(),
+            prereq_path: m.prereq_path.clone(),
+            prereq_args: m.prereq_args.clone(),
+            prereq_done: false,
         },
     );
     save_installed(&db);
@@ -408,6 +419,43 @@ pub fn launch(s: &Session, g: &Game) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- Pré-requisitos ----------
+
+/// Roda o instalador de pré-requisitos (DirectX, VC++) do jogo, se houver e ainda não
+/// tiver rodado. O Windows pede permissão de administrador. Devolve se havia algo a rodar.
+pub fn run_prereqs(app: &str) -> Result<bool, String> {
+    let mut db = installed();
+    let Some(inst) = db.get_mut(app) else { return Ok(false) };
+    if inst.prereq_path.is_empty() || inst.prereq_done {
+        return Ok(false);
+    }
+    let exe = inst.path.join(inst.prereq_path.replace('/', "\\"));
+    if !exe.exists() {
+        inst.prereq_done = true;
+        save_installed(&db);
+        return Ok(false);
+    }
+    // Start-Process -Verb RunAs abre a confirmação do UAC e espera o instalador terminar.
+    let args = inst.prereq_args.replace('\'', "''");
+    let script = format!(
+        "Start-Process -FilePath '{}' -ArgumentList '{}' -Verb RunAs -Wait",
+        exe.display().to_string().replace('\'', "''"),
+        args
+    );
+    use std::os::windows::process::CommandExt;
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .status()
+        .map_err(|e| format!("não consegui rodar os pré-requisitos: {e}"))?;
+    if !status.success() {
+        return Err("a instalação dos pré-requisitos foi recusada ou falhou".into());
+    }
+    inst.prereq_done = true;
+    save_installed(&db);
+    Ok(true)
+}
+
 // ---------- Mover ----------
 
 /// Move a instalação para `target`. Na mesma unidade é só renomear (instantâneo);
@@ -473,6 +521,9 @@ fn register_existing(app: &str, dir: &Path, m: &Manifest, raw: &[u8]) {
             launch_command: m.launch_command.clone(),
             version: m.build_version.clone(),
             size: m.install_size(),
+            prereq_path: m.prereq_path.clone(),
+            prereq_args: m.prereq_args.clone(),
+            prereq_done: false,
         },
     );
     save_installed(&db);
