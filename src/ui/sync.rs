@@ -196,6 +196,23 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         None => ("Carregando conquistas…".to_string(), Vec::new()),
     };
     ui.set_achievements_summary(summary.into());
+    let (cloud_text, cloud_ok) = match st.cloud.get(app.as_str()) {
+        Some(Ok(Some(c))) => (
+            format!(
+                "Save na nuvem de {}  ·  {} arquivo(s), {}{}",
+                c.date,
+                c.files,
+                format::size(c.size),
+                c.folder.as_ref().map_or(String::new(), |f| format!("\nPasta: {}", f.display()))
+            ),
+            c.folder.is_some(),
+        ),
+        Some(Ok(None)) => ("Nenhum save na nuvem para este jogo.".to_string(), false),
+        Some(Err(e)) => (e.clone(), false),
+        None => (String::new(), false),
+    };
+    ui.set_cloud_text(cloud_text.into());
+    ui.set_cloud_restorable(cloud_ok);
     set_if_changed(&st.achievements_model, rows);
     set_if_changed(&st.models.stats, stats(st, &game));
     set_if_changed(&st.models.details, details(st, &game));

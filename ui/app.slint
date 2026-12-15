@@ -79,6 +79,8 @@ export component AppWindow inherits Window {
     in property <[DlcItem]> current-dlcs;
     in property <[AchievementItem]> achievements;
     in property <string> achievements-summary;
+    in property <string> cloud-text;
+    in property <bool> cloud-restorable;
     in property <bool> can-install: true;
     // Pastas de biblioteca e a janela Instalar.
     in property <[LibraryFolder]> library-folders;
@@ -171,6 +173,7 @@ export component AppWindow inherits Window {
     callback verify-game(id: string);
     callback move-game();
     callback install-dlc(id: string);
+    callback restore-cloud(id: string);
     callback set-launch-args(id: string, args: string);
     callback set-download-limit(kb: int);
     callback toggle-start-with-windows();
@@ -483,6 +486,9 @@ export component AppWindow inherits Window {
                 dlcs: root.current-dlcs;
                 achievements: root.achievements;
                 achievements-summary: root.achievements-summary;
+                cloud-text: root.cloud-text;
+                cloud-restorable: root.cloud-restorable;
+                restore-cloud => { root.restore-cloud(root.current.id); }
                 install-dlc(id) => { root.install-dlc(id); }
                 can-install: root.can-install;
                 progress: root.job-progress;

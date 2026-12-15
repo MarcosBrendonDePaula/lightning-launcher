@@ -90,6 +90,11 @@ export component GamePage inherits Rectangle {
     in property <[DlcItem]> dlcs;
     in property <[AchievementItem]> achievements;
     in property <string> achievements-summary;
+    in property <string> cloud-text;
+    in property <bool> cloud-restorable;
+    callback restore-cloud();
+
+    property <bool> confirm-restore;
     callback install-dlc(id: string);
     callback set-launch-args(args: string);
 
@@ -290,6 +295,43 @@ export component GamePage inherits Rectangle {
                 for item in root.details: LabeledValue {
                     label: item.label;
                     value: item.value;
+                }
+                if root.cloud-text != "": VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Caption { text: "SAVES NA NUVEM"; }
+                    Text { text: root.cloud-text; color: Theme.text; font-size: Theme.font-sm; wrap: word-wrap; }
+                    if root.cloud-restorable: HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.space-md;
+                        Rectangle {
+                            width: restore-text.preferred-width + 2 * Theme.space-lg;
+                            height: Theme.control-height;
+                            border-radius: Theme.radius-sm;
+                            background: root.confirm-restore ? Theme.accent-strong : restore.has-hover ? Theme.highlighted : Theme.raised;
+                            restore-text := Text {
+                                text: root.confirm-restore ? "Confirmar: substituir os saves locais" : "Restaurar save da nuvem";
+                                color: Theme.text;
+                                font-size: Theme.font-sm;
+                            }
+                            restore := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if root.confirm-restore {
+                                        root.restore-cloud();
+                                        root.confirm-restore = false;
+                                    } else {
+                                        root.confirm-restore = true;
+                                    }
+                                }
+                            }
+                        }
+                        if root.confirm-restore: Text {
+                            text: "Uma cópia dos saves atuais é guardada antes.";
+                            color: Theme.text-dim;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
                 if root.dlcs.length > 0: VerticalLayout {
                     spacing: Theme.space-sm;

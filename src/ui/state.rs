@@ -58,6 +58,7 @@ pub enum Msg {
     Linked(Result<Vec<(String, String)>, String>),
     Groups(Result<Vec<crate::social::Group>, String>),
     Achievements(String, Result<Option<crate::achievements::Progress>, String>),
+    CloudInfo(String, Result<Option<crate::cloud::Info>, String>),
     GroupCreated(Result<String, String>),
     /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
     SelfUpdate(Result<Option<(String, String)>, String>),
@@ -130,6 +131,8 @@ pub struct State {
     /// Conquistas por jogo (appName); `None` = o jogo não tem conquistas da Epic.
     pub achievements: HashMap<String, Result<Option<crate::achievements::Progress>, String>>,
     pub achievements_model: Rc<VecModel<crate::AchievementItem>>,
+    /// Save na nuvem por jogo (appName).
+    pub cloud: HashMap<String, Result<Option<crate::cloud::Info>, String>>,
 }
 
 impl State {
@@ -178,6 +181,7 @@ impl State {
             collection_target: String::new(),
             achievements: HashMap::new(),
             achievements_model: Default::default(),
+            cloud: HashMap::new(),
         }
     }
 
@@ -243,6 +247,7 @@ impl State {
         self.reset_install_target();
         self.selected = Some(app.to_string());
         self.request_achievements(app);
+        self.request_cloud(app);
         self.load_selected_hero();
     }
 
@@ -357,6 +362,30 @@ impl State {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Achievements(game.app_name.clone(), crate::achievements::fetch(&session, &game.namespace)));
+        });
+    }
+
+    pub fn request_cloud(&mut self, app: &str) {
+        if self.cloud.contains_key(app) {
+            return;
+        }
+        let (Some(session), Some(game)) = (self.session.clone(), self.game(app).cloned()) else { return };
+        let dir = self.installed.get(app).map(|i| i.path.clone());
+        self.cloud.insert(app.to_string(), Ok(None));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::CloudInfo(game.app_name.clone(), crate::cloud::info(&session, &game, dir.as_deref())));
+        });
+    }
+
+    /// Restaura o save mais novo da nuvem (com cópia de segurança dos saves locais).
+    pub fn restore_cloud(&mut self, app: &str) {
+        let (Some(session), Some(game)) = (self.session.clone(), self.game(app).cloned()) else { return };
+        let dir = self.installed.get(app).map(|i| i.path.clone());
+        self.status = format!("Restaurando o save de {}…", game.title);
+        self.spawn(move || match crate::cloud::restore_latest(&session, &game, dir.as_deref()) {
+            Ok(text) => Msg::Status(text),
+            Err(e) => Msg::Status(format!("Falha ao restaurar o save: {e}")),
         });
     }
 
