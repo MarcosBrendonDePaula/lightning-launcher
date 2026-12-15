@@ -223,6 +223,9 @@ impl Store {
         let context = self.context.get_or_insert_with(|| WebContext::new(Some(data_dir().join("webview"))));
         let handle = ui.window().window_handle();
         WebViewBuilder::new_with_web_context(context)
+            // Com o User-Agent do oficial, a loja entra no "launcher mode" (links de
+            // instalar/abrir e o aviso pós-compra vêm para o Lightning).
+            .with_user_agent(crate::epic::user_agent())
             .with_url(url)
             .with_bounds(bounds.rect())
             .with_background_color((14, 15, 19, 255))

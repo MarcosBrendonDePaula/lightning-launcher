@@ -67,11 +67,38 @@ pub fn data_dir() -> PathBuf {
     d
 }
 
+/// Como o launcher oficial se apresenta (`EpicGamesLauncher/<versão>`). Seguimos o mesmo
+/// padrão: os serviços da Epic esperam esse cliente junto do client ID do launcher, e a
+/// loja usa esse User-Agent para entrar no "launcher mode". Atualize junto com o oficial.
+pub const OFFICIAL_LAUNCHER_VERSION: &str = "0.136.1";
+
+pub fn user_agent() -> String {
+    format!("EpicGamesLauncher/{OFFICIAL_LAUNCHER_VERSION}")
+}
+
+/// Cliente HTTP com os cabeçalhos do launcher oficial: User-Agent e um
+/// `X-Epic-Correlation-ID` novo (o oficial manda um por chamada, para rastrear erros).
 pub fn client() -> reqwest::blocking::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Ok(id) = correlation_id().parse() {
+        headers.insert("X-Epic-Correlation-ID", id);
+    }
     reqwest::blocking::Client::builder()
-        .user_agent("lightning-launcher/0.1")
+        .user_agent(user_agent())
+        .default_headers(headers)
         .build()
         .expect("http client")
+}
+
+/// UUID v4 aleatório (no formato que o oficial usa no X-Epic-Correlation-ID).
+fn correlation_id() -> String {
+    use rand_core::{OsRng, RngCore};
+    let mut b = [0u8; 16];
+    OsRng.fill_bytes(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
 fn token(form: &[(&str, &str)]) -> Result<Session, String> {

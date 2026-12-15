@@ -3,11 +3,18 @@
 //! O Windows deixa renomear um .exe em uso: o atual vira `.old`, o novo entra no lugar
 //! e passa a valer na próxima vez que o app abrir. O `.old` é apagado na abertura seguinte.
 
-use crate::epic::client;
 use std::path::PathBuf;
 
 const LATEST: &str = "https://api.github.com/repos/MarcosBrendonDePaula/lightning-launcher/releases/latest";
 const ASSET: &str = "lightning-launcher.exe";
+
+/// O GitHub não é serviço da Epic: aqui o app se identifica como ele mesmo.
+fn client() -> reqwest::blocking::Client {
+    reqwest::blocking::Client::builder()
+        .user_agent(concat!("Lightning/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("http client")
+}
 
 /// "v1.2.3" -> (1, 2, 3); partes faltando viram 0.
 fn version(tag: &str) -> (u64, u64, u64) {
