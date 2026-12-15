@@ -128,6 +128,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_store_open_item(on_state(st, |st, id: slint::SharedString| st.store_open_item(&id)));
     ui.on_store_checkout(on_state(st, |st, id: slint::SharedString| st.store_checkout(&id)));
     ui.on_store_back(on_state0(st, State::store_back));
+    ui.on_store_set_sort(on_state(st, |st, s: slint::SharedString| st.set_store_sort(&s)));
+    ui.on_store_toggle_sale(on_state0(st, State::toggle_store_on_sale));
+    ui.on_store_toggle_wish(on_state(st, |st, id: slint::SharedString| st.toggle_wish(&id)));
     ui.on_notices_opened(on_state0(st, State::notices_opened));
     ui.on_notice_activated(on_state(st, |st, id: i32| st.notice_activated(id as u64)));
     ui.on_toggle_notify_online(on_state0(st, State::toggle_notify_online));

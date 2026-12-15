@@ -4,7 +4,7 @@ use super::images::{self, Pixels};
 use super::state::{Msg, State};
 use super::store;
 use crate::epic;
-use crate::storefront::{self, Listing, Offer, Product};
+use crate::storefront::{self, Listing, Offer, Product, Search};
 use crate::{StoreDetail, StoreItem};
 use slint::{Image, Model, VecModel};
 use std::collections::{HashMap, HashSet};
@@ -30,6 +30,7 @@ pub struct StoreModels {
     pub deals: Rc<VecModel<StoreItem>>,
     pub news: Rc<VecModel<StoreItem>>,
     pub results: Rc<VecModel<StoreItem>>,
+    pub wishlist: Rc<VecModel<StoreItem>>,
 }
 
 #[derive(Default)]
@@ -38,6 +39,7 @@ pub struct Storefront {
     pub deals: Vec<Offer>,
     pub news: Vec<Offer>,
     pub results: Vec<Offer>,
+    pub wishlist: Vec<Offer>,
     /// Consultas GraphQL em andamento e a que lista cada uma responde.
     pending: HashMap<u64, Listing>,
     images: HashMap<(String, Shape), Image>,
@@ -61,7 +63,7 @@ impl Storefront {
     }
 
     fn find(&self, id: &str) -> Option<&Offer> {
-        [&self.free, &self.deals, &self.news, &self.results].into_iter().flatten().find(|o| o.id == id)
+        [&self.free, &self.deals, &self.news, &self.results, &self.wishlist].into_iter().flatten().find(|o| o.id == id)
     }
 }
 
@@ -83,6 +85,7 @@ impl State {
             free_now: offer.free_now,
             upcoming: offer.upcoming,
             owned: owned.contains(offer.namespace.as_str()),
+            wished: self.settings.wishlist.iter().any(|w| w.id == offer.id),
         }
     }
 
@@ -100,6 +103,7 @@ impl State {
         fill(&sf.models.deals, &sf.deals, Shape::Tall);
         fill(&sf.models.news, &sf.news, Shape::Tall);
         fill(&sf.models.results, &sf.results, Shape::Tall);
+        fill(&sf.models.wishlist, &sf.wishlist, Shape::Tall);
     }
 
     pub fn store_detail(&self) -> StoreDetail {
@@ -140,6 +144,7 @@ impl State {
         for listing in [Listing::Deals, Listing::NewReleases] {
             self.query_listing(listing, ROW_COUNT);
         }
+        self.query_wishlist();
     }
 
     fn query_listing(&mut self, listing: Listing, count: u32) {
@@ -149,6 +154,10 @@ impl State {
         self.storefront.loading += 1;
     }
 
+    fn current_search(&self) -> Search {
+        Search { text: self.storefront.search.clone(), sort: self.settings.store_sort.clone(), on_sale: self.settings.store_on_sale }
+    }
+
     pub fn store_search(&mut self, text: &str) {
         let text = text.trim().to_string();
         self.storefront.search = text.clone();
@@ -156,8 +165,48 @@ impl State {
         // Respostas de buscas anteriores não devem sobrescrever a atual.
         self.storefront.pending.retain(|_, l| !matches!(l, Listing::Search(_)));
         if !text.is_empty() {
-            self.query_listing(Listing::Search(text), SEARCH_COUNT);
+            self.query_listing(Listing::Search(self.current_search()), SEARCH_COUNT);
         }
+        self.rebuild_store();
+    }
+
+    pub fn set_store_sort(&mut self, sort: &str) {
+        self.settings.store_sort = sort.to_string();
+        self.settings.save();
+        let text = self.storefront.search.clone();
+        self.store_search(&text);
+    }
+
+    pub fn toggle_store_on_sale(&mut self) {
+        self.settings.store_on_sale = !self.settings.store_on_sale;
+        self.settings.save();
+        let text = self.storefront.search.clone();
+        self.store_search(&text);
+    }
+
+    fn query_wishlist(&mut self) {
+        let items: Vec<(String, String)> = self.settings.wishlist.iter().map(|w| (w.namespace.clone(), w.id.clone())).collect();
+        if !items.is_empty() {
+            self.query_listing(Listing::Wishlist(items), 0);
+        }
+    }
+
+    /// ♥ na página do jogo: entra ou sai da lista de desejos.
+    pub fn toggle_wish(&mut self, id: &str) {
+        if let Some(pos) = self.settings.wishlist.iter().position(|w| w.id == id) {
+            self.settings.wishlist.remove(pos);
+            self.storefront.wishlist.retain(|o| o.id != id);
+        } else if let Some(offer) = self.storefront.find(id).cloned() {
+            self.settings.wishlist.push(crate::settings::WishEntry {
+                id: offer.id.clone(),
+                namespace: offer.namespace.clone(),
+                title: offer.title.clone(),
+                discount: offer.discount,
+            });
+            self.request_image(offer.tall_image.clone(), Shape::Tall);
+            self.storefront.wishlist.push(offer);
+        }
+        self.settings.save();
         self.rebuild_store();
     }
 
@@ -209,7 +258,12 @@ impl State {
     pub fn store_graphql_done(&mut self, id: u64, result: Result<String, String>) {
         let Some(listing) = self.storefront.pending.remove(&id) else { return };
         self.storefront.loading = self.storefront.loading.saturating_sub(1);
-        let offers = match result.and_then(|body| storefront::parse_listing(&body)) {
+        let parsed = if matches!(listing, Listing::Wishlist(_)) {
+            result.and_then(|body| storefront::parse_wishlist(&body))
+        } else {
+            result.and_then(|body| storefront::parse_listing(&body))
+        };
+        let offers = match parsed {
             Ok(offers) => offers,
             Err(e) => {
                 self.storefront.status = e;
@@ -223,8 +277,22 @@ impl State {
             // Pacotes e itens gratuitos aparecem como "em promoção" sem desconto nenhum.
             Listing::Deals => self.storefront.deals = offers.into_iter().filter(|o| o.discount > 0).collect(),
             Listing::NewReleases => self.storefront.news = offers,
-            Listing::Search(text) if text == self.storefront.search => self.storefront.results = offers,
+            Listing::Search(search) if search == self.current_search() => self.storefront.results = offers,
             Listing::Search(_) => {}
+            Listing::Wishlist(_) => {
+                // Avisa uma vez quando um jogo desejado entra em promoção.
+                for o in &offers {
+                    let Some(entry) = self.settings.wishlist.iter_mut().find(|w| w.id == o.id) else { continue };
+                    let newly_on_sale = o.discount > 0 && entry.discount == 0;
+                    entry.discount = o.discount;
+                    if newly_on_sale {
+                        let body = format!("{} está com {}% de desconto: {}", o.title, o.discount, o.price);
+                        self.notify("free", "Promoção na sua lista de desejos".into(), body, super::notices::Target::StoreOffer(o.id.clone()));
+                    }
+                }
+                self.settings.save();
+                self.storefront.wishlist = offers;
+            }
         }
         self.rebuild_store();
     }

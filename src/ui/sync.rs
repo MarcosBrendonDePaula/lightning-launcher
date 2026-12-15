@@ -21,6 +21,7 @@ pub fn attach_store(ui: &AppWindow, models: &super::storefront::StoreModels) {
     ui.set_store_deals(ModelRc::from(models.deals.clone()));
     ui.set_store_news(ModelRc::from(models.news.clone()));
     ui.set_store_results(ModelRc::from(models.results.clone()));
+    ui.set_store_wishlist(ModelRc::from(models.wishlist.clone()));
 }
 
 pub fn attach_social(ui: &AppWindow, models: &super::social::SocialModels) {
@@ -42,6 +43,8 @@ pub fn sync(ui: &AppWindow, st: &mut State) {
 fn sync_store(ui: &AppWindow, st: &State) {
     let sf = &st.storefront;
     ui.set_store_web(sf.web);
+    ui.set_store_sort(SharedString::from(st.settings.store_sort.as_str()));
+    ui.set_store_on_sale(st.settings.store_on_sale);
     ui.set_auto_claim(st.settings.auto_claim_free);
     ui.set_notify_online(st.settings.notify_friend_online);
     ui.set_notices_unread(st.notices.unread());

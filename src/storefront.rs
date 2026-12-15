@@ -51,11 +51,32 @@ price(country:$country){totalPrice{discountPrice originalPrice fmtPrice(locale:$
 pub enum Listing {
     Deals,
     NewReleases,
-    Search(String),
+    Search(Search),
+    /// Preços atuais dos jogos da lista de desejos: (namespace, id da oferta).
+    Wishlist(Vec<(String, String)>),
+}
+
+/// Busca com ordenação e filtro.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Search {
+    pub text: String,
+    /// "relevancy", "price_asc", "price_desc" ou "new".
+    pub sort: String,
+    pub on_sale: bool,
 }
 
 /// Consulta e variáveis para `Store::graphql`.
 pub fn listing_query(listing: &Listing, count: u32) -> (String, Value) {
+    if let Listing::Wishlist(items) = listing {
+        // Uma consulta só, com um apelido por oferta (w0, w1…).
+        let fields: Vec<String> = items
+            .iter()
+            .enumerate()
+            .map(|(i, (ns, id))| format!("w{i}: catalogOffer(namespace:{},id:{}){{{ELEMENT_FIELDS}}}", Value::from(ns.as_str()), Value::from(id.as_str())))
+            .collect();
+        let query = format!("query wishlist($country:String!,$locale:String){{Catalog{{{}}}}}", fields.join(" "));
+        return (query, serde_json::json!({ "country": "BR", "locale": "pt-BR" }));
+    }
     let query = format!(
         "query searchStoreQuery($country:String!,$locale:String,$count:Int,$keywords:String,$sortBy:String,$sortDir:String,$onSale:Boolean,$releaseDate:String,$category:String)\
          {{Catalog{{searchStore(country:$country,locale:$locale,count:$count,keywords:$keywords,sortBy:$sortBy,sortDir:$sortDir,onSale:$onSale,releaseDate:$releaseDate,category:$category)\
@@ -73,14 +94,36 @@ pub fn listing_query(listing: &Listing, count: u32) -> (String, Value) {
             vars["sortDir"] = "DESC".into();
             vars["releaseDate"] = format!("[,{}]", iso_now()).into();
         }
-        Listing::Search(text) => {
-            vars["keywords"] = text.clone().into();
-            vars["sortBy"] = "relevancy".into();
-            vars["sortDir"] = "DESC".into();
+        Listing::Search(search) => {
+            vars["keywords"] = search.text.clone().into();
+            let (by, dir) = match search.sort.as_str() {
+                "price_asc" => ("currentPrice", "ASC"),
+                "price_desc" => ("currentPrice", "DESC"),
+                "new" => ("releaseDate", "DESC"),
+                _ => ("relevancy", "DESC"),
+            };
+            vars["sortBy"] = by.into();
+            vars["sortDir"] = dir.into();
+            if search.on_sale {
+                vars["onSale"] = true.into();
+            }
             vars["category"] = "games/edition/base|bundles/games|editors|software/edition/base".into();
         }
+        Listing::Wishlist(_) => {}
     }
     (query, vars)
+}
+
+/// Resposta da consulta da lista de desejos: uma oferta por apelido.
+pub fn parse_wishlist(body: &str) -> Result<Vec<Offer>, String> {
+    let json: Value = serde_json::from_str(body).map_err(|e| format!("resposta inválida da loja: {e}"))?;
+    let catalog = json["data"]["Catalog"].as_object().ok_or("a loja não devolveu a lista de desejos")?;
+    let mut keyed: Vec<(usize, Offer)> = catalog
+        .iter()
+        .filter_map(|(k, v)| Some((k.trim_start_matches('w').parse().ok()?, offer_from(v)?)))
+        .collect();
+    keyed.sort_by_key(|(i, _)| *i);
+    Ok(keyed.into_iter().map(|(_, o)| o).collect())
 }
 
 pub fn parse_listing(body: &str) -> Result<Vec<Offer>, String> {
@@ -359,6 +402,16 @@ mod tests {
     fn markdown_becomes_plain_text() {
         let md = "[![Vbucks](https://x/img.png)](/discover)\n\n## Título\n\nTudo **que** você [ama](https://a), direto!\n\n\n![img](u)\nFim";
         assert_eq!(plain_text(md), "Título\n\nTudo que você ama, direto!\n\nFim");
+    }
+
+    #[test]
+    fn wishlist_query_and_parse() {
+        let (q, _) = listing_query(&Listing::Wishlist(vec![("ns1".into(), "o1".into()), ("ns2".into(), "o2".into())]), 0);
+        assert!(q.contains(r#"w0: catalogOffer(namespace:"ns1",id:"o1")"#) && q.contains("w1: catalogOffer"));
+        let body = r#"{"data":{"Catalog":{"w1":{"title":"B","id":"o2","namespace":"ns2","keyImages":[],"price":{"totalPrice":{"discountPrice":500,"originalPrice":1000,"fmtPrice":{"originalPrice":"R$ 10,00","discountPrice":"R$ 5,00"}}}},
+            "w0":{"title":"A","id":"o1","namespace":"ns1","keyImages":[],"price":{"totalPrice":{"discountPrice":1000,"originalPrice":1000,"fmtPrice":{"originalPrice":"R$ 10,00","discountPrice":"R$ 10,00"}}}}}}}"#;
+        let offers = parse_wishlist(body).unwrap();
+        assert_eq!((offers[0].title.as_str(), offers[1].title.as_str(), offers[1].discount), ("A", "B", 50));
     }
 
     #[test]

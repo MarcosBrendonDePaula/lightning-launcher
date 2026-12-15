@@ -63,6 +63,10 @@ export component StorePage inherits Rectangle {
     in property <[StoreItem]> deals;
     in property <[StoreItem]> news;
     in property <[StoreItem]> results;
+    in property <[StoreItem]> wishlist;
+    // Busca: ordenação e "só promoções".
+    in property <string> sort;
+    in property <bool> on-sale;
     in property <string> query;
     in property <bool> loading;
     in property <string> status;
@@ -73,6 +77,9 @@ export component StorePage inherits Rectangle {
     callback close-item();
     callback checkout(id: string);
     callback refresh();
+    callback set-sort(sort: string);
+    callback toggle-sale();
+    callback wish(id: string);
 
     // Largura útil das seções; elas fazem a conta de colunas a partir daqui.
     property <length> span: root.width - 2 * Theme.home-margin;
@@ -186,6 +193,13 @@ export component StorePage inherits Rectangle {
                 }
                 // Os grátis chegam antes; o resto da vitrine entra como esqueleto.
                 if root.deals.length == 0 && root.loading: CoverShelfSkeleton { span: root.span; }
+                if root.wishlist.length > 0: CoverShelf {
+                    title: "Lista de desejos";
+                    note: root.wishlist.length == 1 ? "1 jogo" : root.wishlist.length + " jogos";
+                    items: root.wishlist;
+                    span: root.span;
+                    open(id) => { root.open-item(id); }
+                }
                 if root.deals.length > 0: CoverShelf {
                     title: "Promoções";
                     note: root.deals.length + " ofertas";
@@ -229,6 +243,36 @@ export component StorePage inherits Rectangle {
             hint: "Não deu para carregar as ofertas agora. Confira a conexão e tente outra vez.";
             action: "Recarregar a loja";
             acted => { root.refresh(); }
+        }
+
+        // Busca: ordenação e filtro.
+        if root.searching: HorizontalLayout {
+            padding-left: Theme.home-margin;
+            padding-right: Theme.home-margin;
+            spacing: Theme.space-sm;
+            alignment: start;
+            for opt in [
+                { id: "", label: "Relevância" },
+                { id: "price_asc", label: "Menor preço" },
+                { id: "price_desc", label: "Maior preço" },
+                { id: "new", label: "Novidades" },
+            ]: Rectangle {
+                width: sort-text.preferred-width + 2 * Theme.space-md;
+                height: Theme.chip-height;
+                border-radius: self.height / 2;
+                background: (root.sort == opt.id || (opt.id == "" && root.sort == "relevancy")) ? Theme.accent-strong : sort-touch.has-hover ? Theme.highlighted : Theme.raised;
+                sort-text := Text { text: opt.label; color: Theme.text; font-size: Theme.font-sm; }
+                sort-touch := TouchArea { mouse-cursor: pointer; clicked => { root.set-sort(opt.id); } }
+            }
+            Rectangle { width: Theme.space-md; }
+            Rectangle {
+                width: sale-text.preferred-width + 2 * Theme.space-md;
+                height: Theme.chip-height;
+                border-radius: self.height / 2;
+                background: root.on-sale ? Theme.discount.darker(30%) : sale-touch.has-hover ? Theme.highlighted : Theme.raised;
+                sale-text := Text { text: "Só promoções"; color: Theme.text; font-size: Theme.font-sm; }
+                sale-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-sale(); } }
+            }
         }
 
         // Busca.
@@ -278,5 +322,6 @@ export component StorePage inherits Rectangle {
         trouble: root.status;
         close => { root.close-item(); }
         checkout(id) => { root.checkout(id); }
+        wish(id) => { root.wish(id); }
     }
 }

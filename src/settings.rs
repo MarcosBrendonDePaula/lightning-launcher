@@ -35,6 +35,19 @@ pub struct Settings {
     pub hidden: BTreeSet<String>,
     /// Ordenação da biblioteca: "az", "recent" ou "size".
     pub library_sort: String,
+    /// Lista de desejos da loja (guardada no app) e o último desconto visto de cada jogo.
+    pub wishlist: Vec<WishEntry>,
+    /// Ordenação e filtro da busca da loja.
+    pub store_sort: String,
+    pub store_on_sale: bool,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct WishEntry {
+    pub id: String,
+    pub namespace: String,
+    pub title: String,
+    pub discount: i32,
 }
 
 impl Settings {

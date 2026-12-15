@@ -47,6 +47,9 @@ export component AppWindow inherits Window {
     in property <[StoreItem]> store-deals;
     in property <[StoreItem]> store-news;
     in property <[StoreItem]> store-results;
+    in property <[StoreItem]> store-wishlist;
+    in property <string> store-sort;
+    in property <bool> store-on-sale;
     in property <string> store-query;
     in property <bool> store-loading;
     in property <string> store-status;
@@ -144,6 +147,9 @@ export component AppWindow inherits Window {
     callback store-checkout(id: string);
     callback store-back();
     callback store-refresh();
+    callback store-set-sort(sort: string);
+    callback store-toggle-sale();
+    callback store-toggle-wish(id: string);
     callback toggle-auto-claim();
     callback window-action(id: string);
     callback confirm-install();
@@ -366,6 +372,12 @@ export component AppWindow inherits Window {
                 deals: root.store-deals;
                 news: root.store-news;
                 results: root.store-results;
+                wishlist: root.store-wishlist;
+                sort: root.store-sort;
+                on-sale: root.store-on-sale;
+                set-sort(s) => { root.store-set-sort(s); }
+                toggle-sale => { root.store-toggle-sale(); }
+                wish(id) => { root.store-toggle-wish(id); }
                 query: root.store-query;
                 loading: root.store-loading;
                 status: root.store-status;

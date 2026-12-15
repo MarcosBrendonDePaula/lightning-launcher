@@ -9,6 +9,7 @@ import { DiscountBadge, Eyebrow, RoundButton, Skeleton, StrikePrice } from "../c
 component BuyBox inherits Rectangle {
     in property <StoreItem> item;
     callback checkout();
+    callback wish();
 
     property <bool> free: root.item.price == "Grátis";
     border-radius: Theme.radius-lg;
@@ -58,6 +59,20 @@ component BuyBox inherits Rectangle {
             icon: root.item.owned || root.item.upcoming ? "" : Icons.bolt;
             enabled: !root.item.owned && !root.item.upcoming;
             clicked => { root.checkout(); }
+        }
+        // Lista de desejos (só para o que ainda não é seu).
+        if !root.item.owned: Rectangle {
+            height: Theme.control-height;
+            border-radius: Theme.radius-sm;
+            border-width: Theme.hairline;
+            border-color: root.item.wished ? Theme.accent : Theme.border;
+            background: wish-touch.has-hover ? Theme.highlighted : transparent;
+            Text {
+                text: root.item.wished ? "♥  Na lista de desejos" : "♡  Adicionar à lista de desejos";
+                color: root.item.wished ? Theme.focus-ring : Theme.text-muted;
+                font-size: Theme.font-sm;
+            }
+            wish-touch := TouchArea { mouse-cursor: pointer; clicked => { root.wish(); } }
         }
         Text {
             text: root.item.owned ? "Abra a Biblioteca para instalar e jogar."
@@ -127,6 +142,7 @@ export component StoreDetailSheet inherits Rectangle {
     in property <string> trouble;
     callback close();
     callback checkout(id: string);
+    callback wish(id: string);
 
     property <StoreItem> item: root.detail.item;
     property <bool> shown;
@@ -207,6 +223,7 @@ export component StoreDetailSheet inherits Rectangle {
                         BuyBox {
                             item: root.item;
                             checkout => { root.checkout(root.item.id); }
+                            wish => { root.wish(root.item.id); }
                         }
                     }
                 }
@@ -217,6 +234,7 @@ export component StoreDetailSheet inherits Rectangle {
                     BuyBox {
                         item: root.item;
                         checkout => { root.checkout(root.item.id); }
+                        wish => { root.wish(root.item.id); }
                     }
                     AboutBlock { detail: root.detail; trouble: root.trouble; }
                 }
