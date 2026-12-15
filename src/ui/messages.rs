@@ -15,6 +15,7 @@ fn handle(st: &mut State, msg: Msg) {
     match msg {
         Msg::LoggedIn(session) => {
             st.finish_task();
+            st.offline = false;
             st.session = Some(session);
             // A aba LOJA pode ter sido aberta antes do login terminar de ser retomado.
             if st.store_open {
@@ -105,6 +106,18 @@ fn handle(st: &mut State, msg: Msg) {
                 Ok(()) => st.notify("installed", "Instalação concluída".into(), format!("{title} está pronto para jogar"), super::notices::Target::Game(app.clone())),
                 Err(e) => st.notify("error", format!("Falha ao instalar {title}"), e, super::notices::Target::Game(app.clone())),
             }
+        }
+        Msg::Offline(session) => {
+            st.finish_task();
+            st.offline = true;
+            st.session = Some(session);
+            st.status = "Sem internet: modo offline (biblioteca do cache, jogos abrem sem login)".into();
+        }
+        Msg::LaunchedOffline(game) => {
+            st.finish_task();
+            st.last_played.record(&game.app_name);
+            st.rebuild_lists();
+            st.status = format!("{} aberto offline", game.title);
         }
         Msg::Launched(game) => {
             st.finish_task();

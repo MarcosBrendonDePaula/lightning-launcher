@@ -87,6 +87,7 @@ export component GamePage inherits Rectangle {
     callback uninstall();
     callback verify();
     callback move();
+    callback set-launch-args(args: string);
 
     property <bool> idle-installed: root.game.installed && !root.game.installing;
     property <bool> idle-missing: !root.game.installed && !root.game.installing;
@@ -245,6 +246,26 @@ export component GamePage inherits Rectangle {
                 for item in root.details: LabeledValue {
                     label: item.label;
                     value: item.value;
+                }
+                if root.game.installed: VerticalLayout {
+                    spacing: Theme.space-sm;
+                    Caption { text: "ARGUMENTOS DE INICIALIZAÇÃO"; }
+                    HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        args := TextField {
+                            text: root.game.launch-args;
+                            placeholder: "Ex.: -dx11 -nosplash (Enter para salvar)";
+                            accepted(text) => { root.set-launch-args(text); }
+                        }
+                        Rectangle {
+                            width: save-text.preferred-width + 2 * Theme.space-lg;
+                            height: Theme.control-height;
+                            border-radius: Theme.radius-sm;
+                            background: save.has-hover ? Theme.highlighted : Theme.raised;
+                            save-text := Text { text: "Salvar"; color: Theme.text; font-size: Theme.font-sm; }
+                            save := TouchArea { mouse-cursor: pointer; clicked => { root.set-launch-args(args.text); } }
+                        }
+                    }
                 }
             }
         }

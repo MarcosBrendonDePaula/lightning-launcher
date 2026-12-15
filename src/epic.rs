@@ -110,6 +110,11 @@ pub fn resume() -> Option<Result<Session, String>> {
     ]))
 }
 
+/// Sessão gravada no disco, sem renovar (para o modo offline).
+pub fn saved_session() -> Option<Session> {
+    serde_json::from_str(&std::fs::read_to_string(data_dir().join("session.json")).ok()?).ok()
+}
+
 /// Código de uso único que loga outro cliente (jogo ou site) na mesma conta.
 pub fn exchange_code(s: &Session) -> Result<String, String> {
     let v: serde_json::Value = client()

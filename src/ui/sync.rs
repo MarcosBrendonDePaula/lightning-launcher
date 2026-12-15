@@ -138,6 +138,7 @@ fn sync_current(ui: &AppWindow, st: &mut State) {
         installing: st.job.as_ref().is_some_and(|(job_app, _)| job_app == app),
         update_available: installed && st.updates.contains(app.as_str()),
         update_queued: st.downloads.queue.iter().any(|p| p.app == *app),
+        launch_args: st.settings.launch_args.get(app.as_str()).cloned().unwrap_or_default().into(),
     });
     set_if_changed(&st.models.stats, stats(st, &game));
     set_if_changed(&st.models.details, details(st, &game));

@@ -23,6 +23,8 @@ pub struct Settings {
     pub manual_updates: bool,
     /// Limite de download em KB/s (0 = sem limite).
     pub download_limit_kb: u64,
+    /// Argumentos extras ao abrir cada jogo (appName -> texto).
+    pub launch_args: std::collections::BTreeMap<String, String>,
 }
 
 impl Settings {

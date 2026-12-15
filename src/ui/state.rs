@@ -27,6 +27,10 @@ pub enum Msg {
     Sizes(String, SizeInfo),
     InstallDone(String, Result<(), String>),
     Launched(Game),
+    /// Abriu sem o código de login (sem internet ou modo offline).
+    LaunchedOffline(Game),
+    /// A sessão salva não pôde ser renovada por falta de rede: entra offline com ela.
+    Offline(Session),
     /// URL de login da loja, com o código de troca já gerado.
     StoreUrl(String),
     /// O site da loja pediu ao launcher para instalar ou abrir um jogo.
@@ -101,6 +105,8 @@ pub struct State {
     pub updates: std::collections::HashSet<String>,
     pub updates_checked: Option<std::time::Instant>,
     pub login_web: super::login_web::LoginWeb,
+    /// Sem internet: biblioteca do cache e jogos abertos sem login.
+    pub offline: bool,
 }
 
 impl State {
@@ -138,6 +144,7 @@ impl State {
             updates: Default::default(),
             updates_checked: None,
             login_web: super::login_web::LoginWeb::new(tx.clone()),
+            offline: false,
         }
     }
 
@@ -148,6 +155,13 @@ impl State {
         if epic::has_saved_session() {
             self.spawn(|| match epic::resume() {
                 Some(Ok(session)) => Msg::LoggedIn(session),
+                // Falha de rede (não de credencial): entra offline com a sessão salva.
+                Some(Err(e)) if e.contains("error sending request") || e.contains("dns") || e.contains("connect") => {
+                    match epic::saved_session() {
+                        Some(s) => Msg::Offline(s),
+                        None => Msg::Error(format!("Sem conexão ({e})")),
+                    }
+                }
                 Some(Err(e)) => Msg::Error(format!("Sessão expirada, entre de novo ({e})")),
                 None => Msg::Error(String::new()),
             });

@@ -35,10 +35,24 @@ impl State {
             return;
         }
         self.status = format!("Abrindo {}…", game.title);
-        self.spawn(move || match install::launch(&session, &game) {
-            Ok(()) => Msg::Launched(game),
+        let extra = self.settings.launch_args.get(app).cloned().unwrap_or_default();
+        let offline = self.offline;
+        self.spawn(move || match install::launch(&session, &game, &extra, offline) {
+            Ok(false) => Msg::Launched(game),
+            Ok(true) => Msg::LaunchedOffline(game),
             Err(e) => Msg::Error(e),
         });
+    }
+
+    pub fn set_launch_args(&mut self, app: &str, args: &str) {
+        let args = args.trim();
+        if args.is_empty() {
+            self.settings.launch_args.remove(app);
+        } else {
+            self.settings.launch_args.insert(app.to_string(), args.to_string());
+        }
+        self.settings.save();
+        self.status = "Argumentos de inicialização salvos".into();
     }
 
     /// Instala o jogo aberto na pasta escolhida; só uma instalação por vez.

@@ -143,6 +143,7 @@ export component AppWindow inherits Window {
     callback resume-download(id: string);
     callback verify-game(id: string);
     callback move-game();
+    callback set-launch-args(id: string, args: string);
     callback set-download-limit(kb: int);
     callback update-game(id: string);
     callback toggle-auto-update();
@@ -426,6 +427,7 @@ export component AppWindow inherits Window {
                 update => { root.update-game(root.current.id); }
                 verify => { root.verify-game(root.current.id); }
                 move => { root.move-game(); }
+                set-launch-args(args) => { root.set-launch-args(root.current.id, args); }
                 install => { root.install(); }
                 cancel => { root.cancel(); }
                 open-folder => { root.open-folder(root.current.id); }

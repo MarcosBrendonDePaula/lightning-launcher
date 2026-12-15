@@ -391,22 +391,24 @@ pub fn uninstall(app_name: &str) -> Result<(), String> {
 }
 
 /// Abre o jogo direto, passando um código de troca para ele logar na conta.
-pub fn launch(s: &Session, g: &Game) -> Result<(), String> {
+/// Abre o jogo. `extra` são os argumentos escolhidos pelo usuário; sem internet
+/// (ou com `offline`), abre sem o código de login, como o modo offline da Epic.
+pub fn launch(s: &Session, g: &Game, extra: &str, offline: bool) -> Result<bool, String> {
     let db = installed();
     let inst = db.get(&g.app_name).ok_or("jogo não instalado por este launcher")?;
     let exe = inst.path.join(inst.launch_exe.replace('/', "\\"));
     if !exe.exists() {
         return Err(format!("executável não encontrado: {}", exe.display()));
     }
-    let code = crate::epic::exchange_code(s)?;
+    let code = if offline { None } else { crate::epic::exchange_code(s).ok() };
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.current_dir(&inst.path);
     cmd.args(inst.launch_command.split_whitespace());
+    if let Some(code) = &code {
+        cmd.args(["-AUTH_LOGIN=unused".to_owned(), format!("-AUTH_PASSWORD={code}"), "-AUTH_TYPE=exchangecode".to_owned()]);
+    }
     cmd.args([
-        "-AUTH_LOGIN=unused".to_owned(),
-        format!("-AUTH_PASSWORD={code}"),
-        "-AUTH_TYPE=exchangecode".to_owned(),
         format!("-epicapp={}", g.app_name),
         "-epicenv=Prod".to_owned(),
         "-EpicPortal".to_owned(),
@@ -415,8 +417,29 @@ pub fn launch(s: &Session, g: &Game) -> Result<(), String> {
         "-epiclocale=pt-BR".to_owned(),
         format!("-epicsandboxid={}", g.namespace),
     ]);
+    cmd.args(split_args(extra));
     cmd.spawn().map_err(|e| format!("não consegui abrir o jogo: {e}"))?;
-    Ok(())
+    Ok(code.is_none())
+}
+
+/// Divide os argumentos do usuário respeitando aspas: `-a "com espaço" -b`.
+fn split_args(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quoted) = (Vec::new(), String::new(), false);
+    for c in s.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 // ---------- Pré-requisitos ----------
@@ -591,6 +614,12 @@ pub fn import_legacy_launcher() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_user_arguments() {
+        assert_eq!(split_args(r#"-dx11  -nosplash "-name=Meu Nome" "#), vec!["-dx11", "-nosplash", "-name=Meu Nome"]);
+        assert!(split_args("   ").is_empty());
+    }
 
     #[test]
     fn copy_tree_copies_everything() {
