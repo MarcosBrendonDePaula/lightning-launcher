@@ -76,6 +76,8 @@ pub struct State {
     pub games: Vec<Game>,
     pub search: String,
     pub installed_only: bool,
+    /// Visão extra da biblioteca: "favorites", "hidden" ou vazio.
+    pub library_view: String,
     pub selected: Option<String>,
     pub installed: HashMap<String, Installed>,
     pub job: Option<(String, Arc<Progress>)>,
@@ -123,6 +125,7 @@ impl State {
             games: epic::cached_library(), // aparece na hora, sem esperar rede
             search: String::new(),
             installed_only: false,
+            library_view: String::new(),
             selected: None,
             installed: install::installed(),
             job: None,
@@ -240,7 +243,60 @@ impl State {
     // ---------- Listas mostradas ----------
 
     fn matches_filters(&self, game: &Game, query: &str) -> bool {
-        (!self.installed_only || self.installed.contains_key(&game.app_name)) && game.title.to_lowercase().contains(query)
+        let app = &game.app_name;
+        let hidden = self.settings.hidden.contains(app);
+        let view_ok = match self.library_view.as_str() {
+            "favorites" => self.settings.favorites.contains(app) && !hidden,
+            // Ocultos só aparecem na própria visão.
+            "hidden" => hidden,
+            _ => !hidden,
+        };
+        view_ok && (!self.installed_only || self.installed.contains_key(app)) && game.title.to_lowercase().contains(query)
+    }
+
+    /// Ordem da grade conforme a escolha: alfabética, jogados recentemente ou tamanho.
+    fn sort_games<'a>(&'a self, games: &mut Vec<&'a Game>) {
+        match self.settings.library_sort.as_str() {
+            "recent" => games.sort_by_key(|g| self.last_played.seconds_since(&g.app_name).unwrap_or(u64::MAX)),
+            "size" => games.sort_by_key(|g| std::cmp::Reverse(self.installed.get(&g.app_name).map_or(0, |i| i.size))),
+            _ => games.sort_by_key(|g| g.title.to_lowercase()),
+        }
+    }
+
+    pub fn set_library_view(&mut self, view: &str) {
+        self.library_view = view.to_string();
+        self.installed_only = view == "installed";
+        if view == "installed" {
+            self.library_view.clear();
+        }
+        self.rebuild_lists();
+    }
+
+    pub fn cycle_library_sort(&mut self) {
+        self.settings.library_sort = match self.settings.library_sort.as_str() {
+            "" | "az" => "recent",
+            "recent" => "size",
+            _ => "az",
+        }
+        .into();
+        self.settings.save();
+        self.rebuild_lists();
+    }
+
+    pub fn toggle_favorite(&mut self, app: &str) {
+        if !self.settings.favorites.remove(app) {
+            self.settings.favorites.insert(app.to_string());
+        }
+        self.settings.save();
+        self.rebuild_lists();
+    }
+
+    pub fn toggle_hidden(&mut self, app: &str) {
+        if !self.settings.hidden.remove(app) {
+            self.settings.hidden.insert(app.to_string());
+        }
+        self.settings.save();
+        self.rebuild_lists();
     }
 
     fn item(&self, game: &Game) -> GameItem {
@@ -250,14 +306,17 @@ impl State {
             icon: self.icons.get(&game.app_name).cloned().unwrap_or_default(),
             cover: self.covers.get(&game.app_name).cloned().unwrap_or_default(),
             installed: self.installed.contains_key(&game.app_name),
+            favorite: self.settings.favorites.contains(&game.app_name),
+            hidden: self.settings.hidden.contains(&game.app_name),
         }
     }
 
     /// Refaz a lista filtrada e a prateleira de recentes.
     pub fn rebuild_lists(&mut self) {
         let query = self.search.to_lowercase();
-        let visible = self.games.iter().filter(|g| self.matches_filters(g, &query));
-        self.models.games.set_vec(visible.map(|g| self.item(g)).collect::<Vec<_>>());
+        let mut visible: Vec<&Game> = self.games.iter().filter(|g| self.matches_filters(g, &query)).collect();
+        self.sort_games(&mut visible);
+        self.models.games.set_vec(visible.into_iter().map(|g| self.item(g)).collect::<Vec<_>>());
 
         let recent = self.last_played.most_recent(RECENT_LIMIT).into_iter().filter_map(|app| self.game(app));
         self.models.recent.set_vec(recent.map(|g| self.item(g)).collect::<Vec<_>>());

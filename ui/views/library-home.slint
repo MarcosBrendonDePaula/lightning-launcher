@@ -22,6 +22,8 @@ component ShelfHeading inherits HorizontalLayout {
 }
 
 component SortLabel inherits HorizontalLayout {
+    in property <string> text;
+    callback clicked();
     horizontal-stretch: 0;
     alignment: end;
     spacing: Theme.space-md;
@@ -44,18 +46,21 @@ component SortLabel inherits HorizontalLayout {
                 padding-right: Theme.space-sm;
                 Text {
                     horizontal-stretch: 1;
-                    text: "Alfabética (A-Z)";
+                    text: root.text;
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     vertical-alignment: center;
                 }
                 Icon { commands: Icons.chevron-down; size: Theme.icon-sm; color: Theme.text-muted; }
             }
+            TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
         }
     }
 }
 
 export component LibraryHome inherits Rectangle {
+    in property <string> sort-label;
+    callback cycle-sort();
     in property <[GameItem]> games;
     in property <[GameItem]> recent;
     in property <string> heading;
@@ -116,7 +121,7 @@ export component LibraryHome inherits Rectangle {
             height: Theme.shelf-heading-height;
             ShelfHeading { title: root.heading; icon: Icons.chevron-down; }
             Rectangle { horizontal-stretch: 1; }
-            SortLabel { }
+            SortLabel { text: root.sort-label; clicked => { root.cycle-sort(); } }
         }
 
         for game[index] in root.games: GameCard {

@@ -30,6 +30,11 @@ pub struct Settings {
     pub start_with_windows: bool,
     /// Não atualizar o próprio Lightning sozinho.
     pub no_self_update: bool,
+    /// Jogos favoritos e ocultos da biblioteca (appName).
+    pub favorites: BTreeSet<String>,
+    pub hidden: BTreeSet<String>,
+    /// Ordenação da biblioteca: "az", "recent" ou "size".
+    pub library_sort: String,
 }
 
 impl Settings {

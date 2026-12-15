@@ -61,6 +61,8 @@ export component AppWindow inherits Window {
     in property <int> total-games;
     in property <int> installed-count;
     in property <bool> installed-only;
+    in property <string> library-filter;
+    in property <string> library-sort-label;
     in property <bool> searching;
 
     // Jogo aberto na página de detalhes.
@@ -122,6 +124,10 @@ export component AppWindow inherits Window {
     callback submit-code(code: string);
     callback search(text: string);
     callback set-filter(installed-only: bool);
+    callback set-library-filter(view: string);
+    callback cycle-sort();
+    callback toggle-favorite(id: string);
+    callback toggle-hidden(id: string);
     callback open-game(id: string);
     callback go-home();
     callback play(id: string);
@@ -210,6 +216,10 @@ export component AppWindow inherits Window {
             root.open-folder(id);
         } else if action == "uninstall" {
             root.ask-uninstall(id, title);
+        } else if action == "favorite" {
+            root.toggle-favorite(id);
+        } else if action == "hide" {
+            root.toggle-hidden(id);
         }
     }
 
@@ -402,6 +412,8 @@ export component AppWindow inherits Window {
                 go-home => { root.go-home(); }
                 search(text) => { root.search(text); }
                 filter-changed(installed-only) => { root.set-filter(installed-only); }
+                view: root.library-filter;
+                view-changed(v) => { root.set-library-filter(v); }
                 open-game(id) => { root.open-game(id); }
                 play-game(id) => { root.play(id); }
                 context-requested(game, x, y) => { root.show-context-menu(game, x, y); }
@@ -411,8 +423,11 @@ export component AppWindow inherits Window {
                 play-game(id) => { root.play(id); }
                 horizontal-stretch: 1;
                 games: root.games;
-                recent: root.searching || root.installed-only ? [] : root.recent-games;
-                heading: root.searching ? "RESULTADOS" : root.installed-only ? "INSTALADOS" : "TODOS OS JOGOS";
+                recent: root.searching || root.library-filter != "" ? [] : root.recent-games;
+                heading: root.searching ? "RESULTADOS" : root.library-filter == "installed" ? "INSTALADOS"
+                    : root.library-filter == "favorites" ? "FAVORITOS" : root.library-filter == "hidden" ? "OCULTOS" : "TODOS OS JOGOS";
+                sort-label: root.library-sort-label;
+                cycle-sort => { root.cycle-sort(); }
                 loading: root.busy;
                 open-game(id) => { root.open-game(id); }
                 context-requested(game, x, y) => { root.show-context-menu(game, x, y); }
@@ -481,6 +496,9 @@ export component AppWindow inherits Window {
         entries: [
             root.context-game.installed ? { id: "play", label: "Jogar" } : { id: "open", label: "Instalar…" },
             { id: "open", label: "Ver página do jogo" },
+            { separator: true },
+            { id: "favorite", label: root.context-game.favorite ? "Remover dos favoritos" : "Adicionar aos favoritos" },
+            { id: "hide", label: root.context-game.hidden ? "Mostrar na biblioteca" : "Ocultar da biblioteca" },
             { separator: true },
             { id: "folder", label: "Abrir pasta do jogo", disabled: !root.context-game.installed },
             { id: "uninstall", label: "Desinstalar…", danger: true, disabled: !root.context-game.installed },

@@ -51,6 +51,9 @@ export component Sidebar inherits Rectangle {
     callback go-home();
     callback search(text: string);
     callback filter-changed(installed-only: bool);
+    // Visão: "all", "installed", "favorites" ou "hidden".
+    in property <string> view;
+    callback view-changed(view: string);
     callback open-game(id: string);
     callback play-game(id: string);
     callback context-requested(game: GameItem, x: length, y: length);
@@ -85,15 +88,15 @@ export component Sidebar inherits Rectangle {
             if root.show-filters: HorizontalLayout {
                 alignment: start;
                 spacing: Theme.space-sm;
-                FilterChip {
-                    text: "Todos";
-                    active: !root.installed-only;
-                    clicked => { root.filter-changed(false); }
-                }
-                FilterChip {
-                    text: "Instalados";
-                    active: root.installed-only;
-                    clicked => { root.filter-changed(true); }
+                for chip in [
+                    { id: "", label: "Todos" },
+                    { id: "installed", label: "Instalados" },
+                    { id: "favorites", label: "Favoritos" },
+                    { id: "hidden", label: "Ocultos" },
+                ]: FilterChip {
+                    text: chip.label;
+                    active: root.view == chip.id;
+                    clicked => { root.view-changed(chip.id); }
                 }
             }
         }
@@ -104,7 +107,10 @@ export component Sidebar inherits Rectangle {
             padding-right: Theme.space-md;
             Text {
                 horizontal-stretch: 1;
-                text: root.installed-only ? "INSTALADOS (" + root.installed-count + ")" : "TODOS (" + root.total-count + ")";
+                text: root.view == "installed" ? "INSTALADOS (" + root.installed-count + ")"
+                    : root.view == "favorites" ? "FAVORITOS (" + root.games.length + ")"
+                    : root.view == "hidden" ? "OCULTOS (" + root.games.length + ")"
+                    : "TODOS (" + root.total-count + ")";
                 color: Theme.text-muted;
                 font-size: Theme.font-sm;
                 vertical-alignment: center;

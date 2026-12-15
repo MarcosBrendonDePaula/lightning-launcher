@@ -94,6 +94,12 @@ fn sync_library(ui: &AppWindow, st: &State) {
     ui.set_total_games(st.games.len() as i32);
     ui.set_installed_count(st.games.iter().filter(|g| st.installed.contains_key(&g.app_name)).count() as i32);
     ui.set_installed_only(st.installed_only);
+    ui.set_library_filter(SharedString::from(if st.installed_only { "installed" } else { st.library_view.as_str() }));
+    ui.set_library_sort_label(SharedString::from(match st.settings.library_sort.as_str() {
+        "recent" => "Jogados recentemente",
+        "size" => "Tamanho instalado",
+        _ => "Alfabética (A-Z)",
+    }));
     ui.set_searching(!st.search.is_empty());
 }
 
