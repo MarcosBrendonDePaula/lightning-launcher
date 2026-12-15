@@ -187,6 +187,7 @@ impl State {
         self.social.status = "Conectando ao chat…".into();
         self.refresh_friends();
         self.refresh_groups();
+        self.load_parental();
         let tx = self.tx.clone();
         self.social.xmpp = Some(social::start(session, move |event| {
             let _ = tx.send(Msg::Social(event));
@@ -303,6 +304,10 @@ impl State {
         }
         if !self.social.connected {
             self.social.status = "Sem conexão com o chat; a mensagem não foi enviada.".into();
+            return;
+        }
+        if self.text_chat_blocked() {
+            self.social.status = "O chat de texto está bloqueado pelo controle parental da conta.".into();
             return;
         }
         let _ = xmpp.send(Cmd::Send { to: id.clone(), body: text.to_string() });

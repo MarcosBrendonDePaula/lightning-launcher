@@ -163,6 +163,16 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
         Msg::Status(text) => st.status = text,
         Msg::Linked(Ok(list)) => st.linked = list,
+        Msg::Parental(Ok(rules)) => {
+            let rows: Vec<crate::InfoItem> = rules
+                .iter()
+                .filter(|r| r.namespace != "communications")
+                .map(|r| crate::InfoItem { label: r.label.clone().into(), value: crate::epic::parental_value_text(&r.value).into() })
+                .collect();
+            st.parental_model.set_vec(rows);
+            st.parental = rules;
+        }
+        Msg::Parental(Err(e)) => st.libraries.status = e,
         Msg::CloudInfo(app, result) => {
             st.cloud.insert(app, result);
         }

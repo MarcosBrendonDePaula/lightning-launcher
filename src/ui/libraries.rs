@@ -180,6 +180,7 @@ impl State {
 
     pub fn open_libraries(&mut self) {
         self.load_linked_accounts();
+        self.load_parental();
         self.libraries.dialog_open = true;
         self.libraries.status.clear();
         self.libraries.view = self.default_library_index();

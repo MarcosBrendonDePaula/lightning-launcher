@@ -143,6 +143,58 @@ pub fn linked_accounts(s: &Session) -> Result<Vec<(String, String)>, String> {
         .collect())
 }
 
+/// Regra do controle parental: (área, nome interno, rótulo, valor efetivo).
+#[derive(Clone, Debug)]
+pub struct ParentalRule {
+    pub namespace: String,
+    pub name: String,
+    pub label: String,
+    pub value: serde_json::Value,
+}
+
+/// Regras do controle parental da conta (as que têm nome legível).
+pub fn parental_rules(s: &Session) -> Result<Vec<ParentalRule>, String> {
+    let v: serde_json::Value = client()
+        .get(format!("https://api.kws.ol.epicgames.com/v1/epic-settings/public/users/{}/values", s.account_id))
+        .bearer_auth(&s.access_token)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.json())
+        .map_err(|e| format!("não consegui ler o controle parental: {e}"))?;
+    Ok(v["response"]["settings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| {
+            let tr = &x["definition"]["translations"];
+            let label = tr["pt-BR"]["label"].as_str().or_else(|| tr["en"]["label"].as_str())?;
+            (label != "TBD").then(|| ParentalRule {
+                namespace: x["namespace"].as_str().unwrap_or_default().to_string(),
+                name: x["settingName"].as_str().unwrap_or_default().to_string(),
+                label: label.to_string(),
+                value: x["effectiveValue"].clone(),
+            })
+        })
+        .collect())
+}
+
+/// Valor da regra em português ("everybody" -> "Todos").
+pub fn parental_value_text(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::Bool(true) => "Ligado".into(),
+        serde_json::Value::Bool(false) => "Desligado".into(),
+        serde_json::Value::String(s) => match s.as_str() {
+            "everybody" => "Todos".into(),
+            "friends" | "friends-only" => "Só amigos".into(),
+            "nobody" | "none" => "Ninguém".into(),
+            "prefer-not-recording" => "Prefere não gravar".into(),
+            "prefer-not-recording-and-auto-mute" => "Não gravar e silenciar".into(),
+            other => other.to_string(),
+        },
+        other => other.to_string(),
+    }
+}
+
 /// Sessão gravada no disco, sem renovar (para o modo offline).
 pub fn saved_session() -> Option<Session> {
     serde_json::from_str(&std::fs::read_to_string(data_dir().join("session.json")).ok()?).ok()

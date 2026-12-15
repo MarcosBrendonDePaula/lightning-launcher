@@ -120,6 +120,7 @@ export component AppWindow inherits Window {
     in property <bool> close-to-tray;
     in property <bool> self-update;
     in property <[string]> linked-accounts;
+    in property <[InfoItem]> parental-rules;
 
     // Amigos e chat.
     in property <bool> friends-open;
@@ -185,6 +186,7 @@ export component AppWindow inherits Window {
     callback toggle-self-update();
     callback open-redeem();
     callback manage-linked();
+    callback manage-parental();
     callback update-game(id: string);
     callback toggle-auto-update();
     callback close-downloads();
@@ -618,6 +620,8 @@ export component AppWindow inherits Window {
         self-update: root.self-update;
         display-name: root.display-name;
         linked-accounts: root.linked-accounts;
+        parental-rules: root.parental-rules;
+        manage-parental => { root.manage-parental(); }
         open-redeem => { root.open-redeem(); }
         manage-linked => { root.manage-linked(); }
         app-version: root.app-version;

@@ -59,6 +59,7 @@ pub enum Msg {
     Groups(Result<Vec<crate::social::Group>, String>),
     Achievements(String, Result<Option<crate::achievements::Progress>, String>),
     CloudInfo(String, Result<Option<crate::cloud::Info>, String>),
+    Parental(Result<Vec<crate::epic::ParentalRule>, String>),
     GroupCreated(Result<String, String>),
     /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
     SelfUpdate(Result<Option<(String, String)>, String>),
@@ -135,6 +136,9 @@ pub struct State {
     pub achievements_model: Rc<VecModel<crate::AchievementItem>>,
     /// Save na nuvem por jogo (appName).
     pub cloud: HashMap<String, Result<Option<crate::cloud::Info>, String>>,
+    /// Regras do controle parental da conta.
+    pub parental: Vec<crate::epic::ParentalRule>,
+    pub parental_model: Rc<VecModel<crate::InfoItem>>,
 }
 
 impl State {
@@ -185,6 +189,8 @@ impl State {
             achievements: HashMap::new(),
             achievements_model: Default::default(),
             cloud: HashMap::new(),
+            parental: Vec::new(),
+            parental_model: Default::default(),
         }
     }
 
@@ -403,6 +409,19 @@ impl State {
             Ok(text) => Msg::Status(text),
             Err(e) => Msg::Status(format!("Falha ao restaurar o save: {e}")),
         });
+    }
+
+    pub fn load_parental(&mut self) {
+        let Some(session) = self.session.clone() else { return };
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Parental(crate::epic::parental_rules(&session)));
+        });
+    }
+
+    /// O controle parental bloqueia o chat de texto ("ninguém")?
+    pub fn text_chat_blocked(&self) -> bool {
+        self.parental.iter().any(|r| r.namespace == "chat" && r.name == "text" && matches!(r.value.as_str(), Some("nobody" | "none")))
     }
 
     pub fn toggle_favorite(&mut self, app: &str) {

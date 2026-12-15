@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon, Icons } from "../icons.slint";
-import { LibraryFolder, LibraryGame } from "../models.slint";
+import { InfoItem, LibraryFolder, LibraryGame } from "../models.slint";
 import { IconButton } from "../components/buttons.slint";
 import { PopupMenu } from "../components/menu.slint";
 
@@ -349,6 +349,8 @@ export component SettingsDialog inherits Rectangle {
     in property <string> app-version;
     in property <string> display-name;
     in property <[string]> linked-accounts;
+    in property <[InfoItem]> parental-rules;
+    callback manage-parental();
     callback open-redeem();
     callback manage-linked();
     callback dismissed();
@@ -403,6 +405,7 @@ export component SettingsDialog inherits Rectangle {
                     Rectangle { height: Theme.space-lg; }
                     SideItem { text: "Geral"; icon: Icons.gear; active: root.page == "general"; clicked => { root.page = "general"; } }
                     SideItem { text: "Conta"; icon: Icons.user; active: root.page == "account"; clicked => { root.page = "account"; } }
+                    SideItem { text: "Controle parental"; icon: Icons.warning; active: root.page == "parental"; clicked => { root.page = "parental"; } }
                     SideItem { text: "Armazenamento"; icon: Icons.drive; active: root.page == "storage"; clicked => { root.page = "storage"; } }
                     SideItem { text: "Downloads"; icon: Icons.download; active: root.page == "downloads"; clicked => { root.page = "downloads"; } }
                     SideItem { text: "Notificações"; icon: Icons.bell; active: root.page == "notices"; clicked => { root.page = "notices"; } }
@@ -466,6 +469,32 @@ export component SettingsDialog inherits Rectangle {
                                         if i == 0 { root.manage-linked(); } else { root.open-redeem(); }
                                     }
                                 }
+                            }
+                        }
+                    }
+                    if root.page == "parental": VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-sm;
+                        Text { text: "Controle parental"; color: Theme.text; font-size: Theme.font-heading; font-weight: Theme.weight-bold; }
+                        Text {
+                            text: "Regras da conta Epic. O Lightning respeita o bloqueio do chat de texto. Mudar as regras pede o PIN dos pais e é feito no site da Epic.";
+                            color: Theme.text-dim; font-size: Theme.font-sm; wrap: word-wrap;
+                        }
+                        if root.parental-rules.length == 0: Text { text: "Carregando…"; color: Theme.text-dim; font-size: Theme.font-sm; }
+                        for r in root.parental-rules: HorizontalLayout {
+                            spacing: Theme.space-md;
+                            Text { text: r.label; color: Theme.text; font-size: Theme.font-sm; horizontal-stretch: 1; wrap: word-wrap; }
+                            Text { text: r.value; color: Theme.text-muted; font-size: Theme.font-sm; font-weight: Theme.weight-medium; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Rectangle {
+                                width: par-text.preferred-width + 2 * Theme.space-lg;
+                                height: Theme.control-height;
+                                border-radius: Theme.radius-sm;
+                                background: par.has-hover ? Theme.highlighted : Theme.raised;
+                                par-text := Text { text: "Gerenciar no site da Epic"; color: Theme.text; font-size: Theme.font-sm; }
+                                par := TouchArea { mouse-cursor: pointer; clicked => { root.manage-parental(); } }
                             }
                         }
                     }

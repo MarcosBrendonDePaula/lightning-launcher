@@ -99,6 +99,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         st.libraries.dialog_open = false;
         st.open_redeem();
     }));
+    ui.on_manage_parental(|| {
+        let _ = open::that("https://www.epicgames.com/account/parental-controls");
+    });
     ui.on_manage_linked(|| {
         let _ = open::that("https://www.epicgames.com/account/connections");
     });
