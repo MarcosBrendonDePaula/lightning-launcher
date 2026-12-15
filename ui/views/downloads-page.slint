@@ -46,6 +46,8 @@ export component DownloadsPage inherits Rectangle {
     in property <[QueueItem]> queue;
     in property <[DoneItem]> done;
     callback cancel();
+    callback pause();
+    callback resume(id: string);
     callback queue-first(id: string);
     callback queue-remove(id: string);
     callback clear-done();
@@ -114,6 +116,7 @@ export component DownloadsPage inherits Rectangle {
                             VerticalLayout { alignment: center; ProgressBar { progress: root.progress; } }
                         }
                         Text { text: root.progress-text; color: Theme.text-muted; font-size: Theme.font-sm; vertical-alignment: center; }
+                        IconButton { icon: Icons.pause; clicked => { root.pause(); } }
                         IconButton { icon: Icons.close; clicked => { root.cancel(); } }
                     }
                 }
@@ -149,6 +152,7 @@ export component DownloadsPage inherits Rectangle {
                             Text { text: q.title; color: Theme.text; font-size: Theme.font-lg; overflow: elide; }
                             Text { text: q.detail; color: Theme.text-dim; font-size: Theme.font-xs; font-weight: Theme.weight-bold; overflow: elide; }
                         }
+                        if q.paused: IconButton { icon: Icons.play; clicked => { root.resume(q.id); } }
                         if i > 0: IconButton { icon: Icons.chevron-up; clicked => { root.queue-first(q.id); } }
                         IconButton { icon: Icons.close; clicked => { root.queue-remove(q.id); } }
                     }

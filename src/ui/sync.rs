@@ -52,6 +52,7 @@ fn sync_store(ui: &AppWindow, st: &State) {
     ui.set_install_dialog_open(st.libraries.install_dialog);
     ui.set_downloads_open(st.downloads.page_open);
     ui.set_auto_update(!st.settings.manual_updates);
+    ui.set_download_limit_kb(st.settings.download_limit_kb as i32);
     ui.set_queue_count(st.downloads.queue.len() as i32);
     ui.set_library_checked(st.libraries.checked.len() as i32);
     ui.set_install_path(SharedString::from(st.install_target().map(|p| p.display().to_string()).unwrap_or_default()));
@@ -78,6 +79,7 @@ fn sync_session(ui: &AppWindow, st: &State) {
     // Com sessão salva, já mostra a biblioteca em cache enquanto o login é retomado.
     let resuming = st.busy > 0 && epic::has_saved_session();
     ui.set_logged_in(st.session.is_some() || resuming);
+    ui.set_web_login(st.login_web.open && st.session.is_none());
     ui.set_busy(st.busy > 0);
     ui.set_store_open(st.store_open);
     ui.set_status(st.status.clone().into());

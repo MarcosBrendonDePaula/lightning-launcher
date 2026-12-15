@@ -1,4 +1,4 @@
-﻿//! Leitor do manifesto binÃ¡rio de builds da Epic (formato documentado pelo projeto Legendary).
+//! Leitor do manifesto binário de builds da Epic (formato documentado pelo projeto Legendary).
 
 use flate2::read::ZlibDecoder;
 use std::io::Read;
@@ -15,6 +15,10 @@ pub struct Manifest {
     pub build_version: String,
     pub launch_exe: String,
     pub launch_command: String,
+    /// Instalador de pré-requisitos (DirectX, VC++), quando o jogo pede um.
+    pub prereq_name: String,
+    pub prereq_path: String,
+    pub prereq_args: String,
     pub chunks: Vec<ChunkInfo>,
     pub files: Vec<FileEntry>,
 }
@@ -30,6 +34,8 @@ pub struct ChunkInfo {
 
 pub struct FileEntry {
     pub name: String,
+    /// SHA-1 do arquivo completo, para verificar e reparar a instalação.
+    pub sha1: [u8; 20],
     pub parts: Vec<ChunkPart>,
 }
 
@@ -127,7 +133,7 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
 pub fn parse(raw: &[u8]) -> Result<Manifest, String> {
     let mut h = Reader { b: raw, pos: 0 };
     if h.u32()? != MANIFEST_MAGIC {
-        return Err("manifesto em formato JSON antigo (ainda nÃ£o suportado)".into());
+        return Err("manifesto em formato JSON antigo (ainda não suportado)".into());
     }
     let header_size = h.u32()? as usize;
     let _size_uncompressed = h.u32()?;
@@ -153,9 +159,9 @@ pub fn parse(raw: &[u8]) -> Result<Manifest, String> {
     for _ in 0..n {
         r.fstring()?;
     }
-    for _ in 0..3 {
-        r.fstring()?; // prereq name/path/args
-    }
+    let prereq_name = r.fstring()?;
+    let prereq_path = r.fstring()?;
+    let prereq_args = r.fstring()?;
     let _ = data_version;
     r.pos = start + meta_size;
 
@@ -185,7 +191,7 @@ pub fn parse(raw: &[u8]) -> Result<Manifest, String> {
     for _ in 0..count {
         r.fstring()?; // symlink
     }
-    r.take(20 * count)?; // sha1
+    let sha1s: Vec<[u8; 20]> = (0..count).map(|_| r.take(20).map(|b| b.try_into().unwrap())).collect::<Result<_, _>>()?;
     r.take(count)?; // flags
     for _ in 0..count {
         let n = r.u32()?;
@@ -194,7 +200,7 @@ pub fn parse(raw: &[u8]) -> Result<Manifest, String> {
         }
     }
     let mut files = Vec::with_capacity(count);
-    for name in names {
+    for (name, sha1) in names.into_iter().zip(sha1s) {
         let n = r.u32()?;
         let mut parts = Vec::with_capacity(n as usize);
         for _ in 0..n {
@@ -206,17 +212,17 @@ pub fn parse(raw: &[u8]) -> Result<Manifest, String> {
             r.pos = p0 + psize;
             parts.push(ChunkPart { guid, offset, size });
         }
-        files.push(FileEntry { name, parts });
+        files.push(FileEntry { name, sha1, parts });
     }
 
-    Ok(Manifest { feature_level, app_name, build_version, launch_exe, launch_command, chunks, files })
+    Ok(Manifest { feature_level, app_name, build_version, launch_exe, launch_command, prereq_name, prereq_path, prereq_args, chunks, files })
 }
 
 /// Desembrulha um arquivo .chunk baixado do CDN e devolve os dados crus.
 pub fn decode_chunk(raw: &[u8]) -> Result<Vec<u8>, String> {
     let mut r = Reader { b: raw, pos: 0 };
     if r.u32()? != CHUNK_MAGIC {
-        return Err("chunk invÃ¡lido".into());
+        return Err("chunk inválido".into());
     }
     let _version = r.u32()?;
     let header_size = r.u32()? as usize;

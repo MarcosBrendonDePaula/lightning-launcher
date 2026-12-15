@@ -46,12 +46,92 @@ pub struct Progress {
     pub total: AtomicU64,
     pub cancel: AtomicBool,
     pub phase: Mutex<String>,
+    /// Limite de download em bytes/s (0 = sem limite); pode mudar durante o download.
+    pub limit: AtomicU64,
+    /// Janela de um segundo do limitador: início e bytes já baixados nela.
+    window: Mutex<(Option<std::time::Instant>, u64)>,
 }
 
 impl Progress {
     fn set_phase(&self, s: &str) {
         *self.phase.lock().unwrap() = s.to_owned();
     }
+
+    /// Segura a thread o suficiente para a média ficar abaixo do limite.
+    fn throttle(&self, bytes: u64) {
+        let limit = self.limit.load(Ordering::Relaxed);
+        if limit == 0 {
+            return;
+        }
+        let wait = {
+            let mut w = self.window.lock().unwrap();
+            let now = std::time::Instant::now();
+            let start = *w.0.get_or_insert(now);
+            if now.duration_since(start).as_secs_f64() >= 1.0 {
+                *w = (Some(now), 0);
+            }
+            w.1 += bytes;
+            let allowed_at = start + std::time::Duration::from_secs_f64(w.1 as f64 / limit as f64);
+            allowed_at.saturating_duration_since(now)
+        };
+        if !wait.is_zero() {
+            std::thread::sleep(wait.min(std::time::Duration::from_secs(5)));
+        }
+    }
+}
+
+/// Arquivos da instalação que não batem com o manifesto (faltando, tamanho ou SHA-1
+/// diferente). É a base de "verificar arquivos", de reparar e de retomar downloads.
+pub fn verify(m: &Manifest, dir: &Path, prog: &Progress) -> Vec<bool> {
+    use sha1::{Digest, Sha1};
+    use std::io::Read;
+    prog.set_phase("Verificando arquivos…");
+    prog.total.store(m.install_size(), Ordering::Relaxed);
+    prog.done.store(0, Ordering::Relaxed);
+    let mut buf = vec![0u8; 1 << 20];
+    m.files
+        .iter()
+        .map(|f| {
+            let path = dir.join(f.name.replace('/', "\\"));
+            let size = f.size();
+            let ok = (|| {
+                if prog.cancel.load(Ordering::Relaxed) || fs::metadata(&path).ok()?.len() != size {
+                    return None;
+                }
+                let mut file = fs::File::open(&path).ok()?;
+                let mut hasher = Sha1::new();
+                loop {
+                    let n = file.read(&mut buf).ok()?;
+                    if n == 0 {
+                        break;
+                    }
+                    hasher.update(&buf[..n]);
+                    prog.done.fetch_add(n as u64, Ordering::Relaxed);
+                }
+                (hasher.finalize().as_slice() == f.sha1).then_some(())
+            })()
+            .is_some();
+            !ok
+        })
+        .collect()
+}
+
+/// Verifica a instalação e baixa de novo só os arquivos estragados ou faltando.
+pub fn repair(s: &Session, g: &Game, prog: &Progress) -> Result<usize, String> {
+    let dir = installed().get(&g.app_name).map(|i| i.path.clone()).ok_or("jogo não instalado por este launcher")?;
+    prog.set_phase("Lendo manifesto…");
+    let (m, bases, raw) = fetch_manifest(s, g)?;
+    let bad = verify(&m, &dir, prog);
+    if prog.cancel.load(Ordering::Relaxed) {
+        return Err("verificação cancelada".into());
+    }
+    let count = bad.iter().filter(|b| **b).count();
+    if count > 0 {
+        write_files(&m, &bases, &dir, &bad, prog)?;
+    }
+    record_install(g, &dir, &m, &raw);
+    prog.set_phase(if count > 0 { "Reparado" } else { "Arquivos íntegros" });
+    Ok(count)
 }
 
 /// Busca o manifesto atual do jogo e as URLs base do CDN.
@@ -136,8 +216,14 @@ pub fn install(s: &Session, g: &Game, dir: &Path, prog: &Progress) -> Result<(),
     prog.set_phase("Lendo manifesto…");
     let (m, bases, raw) = fetch_manifest(s, g)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let all = vec![true; m.files.len()];
-    write_files(&m, &bases, dir, &all, prog)?;
+    // Pasta com arquivos de uma tentativa anterior (download pausado ou interrompido):
+    // confere o que já está certo e baixa só o resto.
+    let resuming = fs::read_dir(dir).map(|mut d| d.next().is_some()).unwrap_or(false);
+    let wanted = if resuming { verify(&m, dir, prog) } else { vec![true; m.files.len()] };
+    if prog.cancel.load(Ordering::Relaxed) {
+        return Err("instalação cancelada".into());
+    }
+    write_files(&m, &bases, dir, &wanted, prog)?;
     record_install(g, dir, &m, &raw);
     prog.set_phase("Instalado");
     Ok(())
@@ -262,6 +348,7 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
                     match res {
                         Ok(()) => {
                             prog.done.fetch_add(csize, Ordering::Relaxed);
+                            prog.throttle(csize);
                         }
                         Err(e) => {
                             *error.lock().unwrap() = Some(e);
@@ -319,4 +406,27 @@ pub fn launch(s: &Session, g: &Game) -> Result<(), String> {
     ]);
     cmd.spawn().map_err(|e| format!("não consegui abrir o jogo: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Só lê: baixa o manifesto do primeiro jogo instalado e confere os arquivos no disco.
+    /// `cargo test live_verify -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_verify_installed_game() {
+        let raw = fs::read_to_string(data_dir().join("session.json")).expect("sem sessão");
+        let s: Session = serde_json::from_str(&raw).unwrap();
+        let s = crate::epic::resume().and_then(|r| r.ok()).unwrap_or(s);
+        let (app, inst) = installed().into_iter().next().expect("nenhum jogo instalado");
+        let g = crate::epic::cached_library().into_iter().find(|g| g.app_name == app).expect("jogo fora da biblioteca");
+        let (m, _, _) = fetch_manifest(&s, &g).expect("manifesto");
+        let prog = Progress::default();
+        let bad = verify(&m, &inst.path, &prog);
+        let n_bad = bad.iter().filter(|b| **b).count();
+        println!("{}: {} arquivos, {} com problema, {} bytes lidos", g.title, m.files.len(), n_bad, prog.done.load(Ordering::Relaxed));
+        assert_eq!(n_bad, 0, "instalação recém-feita deveria estar íntegra");
+    }
 }

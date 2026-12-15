@@ -42,6 +42,8 @@ pub enum Msg {
     AutoClaimFree(Result<Vec<crate::storefront::Offer>, String>),
     /// Uma notificação do Windows foi clicada (id do aviso).
     NoticeClicked(u64),
+    /// O login embutido terminou e a página devolveu o código de autorização.
+    WebLoginCode(String),
     /// Versões atuais dos jogos na Epic (para achar atualizações).
     Updates(Result<std::collections::HashMap<String, String>, String>),
     StoreProduct(String, Result<crate::storefront::Product, String>),
@@ -96,6 +98,7 @@ pub struct State {
     /// Jogos instalados com versão nova na Epic.
     pub updates: std::collections::HashSet<String>,
     pub updates_checked: Option<std::time::Instant>,
+    pub login_web: super::login_web::LoginWeb,
 }
 
 impl State {
@@ -132,6 +135,7 @@ impl State {
             downloads: Default::default(),
             updates: Default::default(),
             updates_checked: None,
+            login_web: super::login_web::LoginWeb::new(tx.clone()),
         }
     }
 

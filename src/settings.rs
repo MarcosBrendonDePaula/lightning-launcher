@@ -21,6 +21,8 @@ pub struct Settings {
     pub default_library: String,
     /// Atualizações só por clique; o padrão (false) é atualizar sozinho, como na Steam.
     pub manual_updates: bool,
+    /// Limite de download em KB/s (0 = sem limite).
+    pub download_limit_kb: u64,
 }
 
 impl Settings {

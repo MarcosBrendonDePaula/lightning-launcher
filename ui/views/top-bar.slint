@@ -170,7 +170,7 @@ component NoticeBell inherits Rectangle {
 }
 
 // Espaço vazio da barra que arrasta a janela; duplo clique maximiza.
-component DragArea inherits TouchArea {
+export component DragArea inherits TouchArea {
     callback action(id: string);
     horizontal-stretch: 1;
     pointer-event(e) => {
@@ -182,7 +182,7 @@ component DragArea inherits TouchArea {
 }
 
 // Botão de minimizar, maximizar ou fechar.
-component WindowButton inherits Rectangle {
+export component WindowButton inherits Rectangle {
     in property <string> icon;
     in property <bool> danger;
     callback clicked();

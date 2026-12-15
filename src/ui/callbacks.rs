@@ -74,6 +74,8 @@ fn wire_window(ui: &AppWindow) {
 pub fn wire(ui: &AppWindow, st: &Shared) {
     wire_window(ui);
     ui.on_open_login(actions::open_login_page);
+    ui.on_start_web_login(on_state0(st, |st| st.login_web.open = true));
+    ui.on_cancel_web_login(on_state0(st, |st| st.login_web.open = false));
     ui.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
@@ -115,6 +117,10 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_install(on_state0(st, State::open_install_dialog));
     ui.on_confirm_install(on_state0(st, State::confirm_install));
     ui.on_open_downloads(on_state0(st, State::open_downloads));
+    ui.on_pause_download(on_state0(st, State::pause_download));
+    ui.on_resume_download(on_state(st, |st, id: slint::SharedString| st.resume_download(&id)));
+    ui.on_verify_game(on_state(st, |st, id: slint::SharedString| st.verify_game(&id)));
+    ui.on_set_download_limit(on_state(st, |st, kb: i32| st.set_download_limit(kb.max(0) as u64)));
     ui.on_update_game(on_state(st, |st, id: slint::SharedString| st.update_game(&id)));
     ui.on_toggle_auto_update(on_state0(st, State::toggle_auto_update));
     ui.on_close_downloads(on_state0(st, State::close_downloads));

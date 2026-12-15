@@ -13,7 +13,8 @@ import { LoginView } from "views/login.slint";
 import { FriendsPanel } from "views/friends-panel.slint";
 import { Sidebar } from "views/sidebar.slint";
 import { StorePage } from "views/store-page.slint";
-import { TopBar } from "views/top-bar.slint";
+import { DragArea, TopBar, WindowButton } from "views/top-bar.slint";
+import { Icon, Icons } from "icons.slint";
 
 export { ChatLine, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, InfoItem, LibraryFolder, LibraryGame, NoticeItem, QueueItem, StoreDetail, StoreItem }
 
@@ -21,6 +22,9 @@ export { ChatLine, DoneItem, DownloadJob, FriendItem, GameDetails, GameItem, Inf
 export component AppWindow inherits Window {
     // Sessão e estado geral.
     in property <bool> logged-in;
+    in property <bool> web-login;
+    // Topo da página de login embutida (abaixo da faixa com o Cancelar).
+    out property <length> login-top: Theme.menu-bar-height + Theme.login-web-header;
     in property <bool> busy;
     in property <string> status;
     in property <string> startup;
@@ -93,6 +97,7 @@ export component AppWindow inherits Window {
     in property <[float]> download-graph;
     in property <int> queue-count;
     in property <bool> auto-update;
+    in property <int> download-limit-kb;
 
     // Amigos e chat.
     in property <bool> friends-open;
@@ -108,6 +113,8 @@ export component AppWindow inherits Window {
     in property <[ChatLine]> chat-lines;
 
     callback open-login();
+    callback start-web-login();
+    callback cancel-web-login();
     callback submit-code(code: string);
     callback search(text: string);
     callback set-filter(installed-only: bool);
@@ -131,6 +138,10 @@ export component AppWindow inherits Window {
     callback window-action(id: string);
     callback confirm-install();
     callback open-downloads();
+    callback pause-download();
+    callback resume-download(id: string);
+    callback verify-game(id: string);
+    callback set-download-limit(kb: int);
     callback update-game(id: string);
     callback toggle-auto-update();
     callback close-downloads();
@@ -239,11 +250,35 @@ export component AppWindow inherits Window {
     default-font-size: Theme.font-md;
     default-font-family: Theme.font-family;
 
-    if !root.logged-in: LoginView {
-        status: root.status;
-        busy: root.busy;
-        open-login => { root.open-login(); }
-        submit-code(code) => { root.submit-code(code); }
+    // Tela de login com barra de título própria (a janela não tem moldura do sistema).
+    if !root.logged-in: VerticalLayout {
+        Rectangle {
+            height: Theme.menu-bar-height;
+            background: Theme.chrome;
+            HorizontalLayout {
+                padding-left: Theme.space-xl;
+                spacing: Theme.space-sm;
+                Icon { commands: Icons.bolt; filled: true; color: Theme.accent; }
+                Text { text: "Lightning"; color: Theme.text-muted; font-size: Theme.font-md; vertical-alignment: center; }
+                DragArea { action(id) => { root.window-action(id); } }
+                WindowButton { icon: Icons.win-minimize; clicked => { root.window-action("win-min"); } }
+                WindowButton {
+                    icon: root.window-maximized ? Icons.win-restore : Icons.win-maximize;
+                    clicked => { root.window-action("win-max"); }
+                }
+                WindowButton { icon: Icons.close; danger: true; clicked => { root.window-action("win-close"); } }
+            }
+        }
+            LoginView {
+            vertical-stretch: 1;
+                status: root.status;
+                busy: root.busy;
+                web-login: root.web-login;
+                open-login => { root.open-login(); }
+                submit-code(code) => { root.submit-code(code); }
+                start-web-login => { root.start-web-login(); }
+                cancel-web-login => { root.cancel-web-login(); }
+            }
     }
 
     if root.logged-in: VerticalLayout {
@@ -284,6 +319,8 @@ export component AppWindow inherits Window {
             queue: root.download-queue;
             done: root.download-done;
             cancel => { root.cancel(); }
+            pause => { root.pause-download(); }
+            resume(id) => { root.resume-download(id); }
             queue-first(id) => { root.queue-first(id); }
             queue-remove(id) => { root.queue-remove(id); }
             clear-done => { root.clear-finished(); }
@@ -384,6 +421,7 @@ export component AppWindow inherits Window {
                 open-settings => { root.open-libraries(); }
                 play => { root.play(root.current.id); }
                 update => { root.update-game(root.current.id); }
+                verify => { root.verify-game(root.current.id); }
                 install => { root.install(); }
                 cancel => { root.cancel(); }
                 open-folder => { root.open-folder(root.current.id); }
@@ -474,6 +512,8 @@ export component AppWindow inherits Window {
         notify-online: root.notify-online;
         auto-claim: root.auto-claim;
         auto-update: root.auto-update;
+        download-limit-kb: root.download-limit-kb;
+        set-download-limit(kb) => { root.set-download-limit(kb); }
         toggle-auto-update => { root.toggle-auto-update(); }
         dismissed => { root.close-libraries(); }
         view-folder(i) => { root.view-library(i); }

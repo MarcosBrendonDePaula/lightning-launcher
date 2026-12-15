@@ -6,6 +6,7 @@ mod downloads;
 mod format;
 mod images;
 mod libraries;
+mod login_web;
 mod messages;
 mod notices;
 mod recent;

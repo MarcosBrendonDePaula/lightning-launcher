@@ -85,6 +85,7 @@ export component GamePage inherits Rectangle {
     callback cancel();
     callback open-folder();
     callback uninstall();
+    callback verify();
 
     property <bool> idle-installed: root.game.installed && !root.game.installing;
     property <bool> idle-missing: !root.game.installed && !root.game.installing;
@@ -151,12 +152,15 @@ export component GamePage inherits Rectangle {
                 y: parent.height - Theme.space-lg;
                 entries: [
                     { id: "folder", label: "Abrir pasta do jogo" },
+                    { id: "verify", label: "Verificar arquivos" },
                     { separator: true },
                     { id: "uninstall", label: "Desinstalar…", danger: true },
                 ];
                 activated(id) => {
                     if id == "folder" {
                         root.open-folder();
+                    } else if id == "verify" {
+                        root.verify();
                     } else if id == "uninstall" {
                         root.uninstall();
                     }

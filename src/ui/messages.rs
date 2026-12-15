@@ -59,23 +59,34 @@ fn handle(st: &mut State, msg: Msg) {
             st.sizes.insert(app, sizes);
             st.rebuild_libraries();
         }
+        // Cancelamento causado pela pausa: o item volta para a fila, sem aviso de falha.
+        Msg::InstallDone(_, _) if st.downloads.pausing => {
+            st.job = None;
+            st.installed = install::installed();
+            st.download_paused();
+        }
         Msg::InstallDone(app, result) => {
+            let phase = st.job.as_ref().map(|(_, p)| p.phase.lock().unwrap().clone()).unwrap_or_default();
+            // O tipo é lido antes de `download_finished`, que já passa para o próximo da fila.
+            let kind = st.current_kind();
+            let was_update = kind == super::downloads::Kind::Update;
             st.job = None;
             st.installed = install::installed();
             st.rebuild_lists();
             st.rebuild_libraries();
-            st.download_finished(&app, &result);
+            st.download_finished(&app, &result, phase.clone());
             let title = st.game(&app).map_or(app.clone(), |g| g.title.clone());
             st.status = match &result {
-                Ok(()) if st.downloads.current_update => format!("{title} atualizado"),
+                Ok(()) if was_update => format!("{title} atualizado"),
+                Ok(()) if kind == super::downloads::Kind::Repair => format!("{title}: {phase}"),
                 Ok(()) => format!("{title} instalado"),
                 Err(e) => format!("Falha ao instalar: {e}"),
             };
-            let was_update = st.downloads.current_update;
             if result.is_ok() {
                 st.updates.remove(&app);
             }
             match result {
+                Ok(()) if kind == super::downloads::Kind::Repair => st.notify("installed", "Verificação concluída".into(), format!("{title}: {phase}"), super::notices::Target::Game(app.clone())),
                 Ok(()) if was_update => st.notify("installed", "Atualização concluída".into(), format!("{title} foi atualizado"), super::notices::Target::Game(app.clone())),
                 Ok(()) => st.notify("installed", "Instalação concluída".into(), format!("{title} está pronto para jogar"), super::notices::Target::Game(app.clone())),
                 Err(e) => st.notify("error", format!("Falha ao instalar {title}"), e, super::notices::Target::Game(app.clone())),
@@ -116,6 +127,10 @@ fn handle(st: &mut State, msg: Msg) {
         Msg::StoreFree(result) => st.store_free_done(result),
         Msg::AutoClaimFree(result) => st.auto_claim_done(result),
         Msg::NoticeClicked(id) => st.notice_activated(id),
+        Msg::WebLoginCode(code) => {
+            st.login_web.open = false;
+            st.login(code);
+        }
         Msg::Updates(result) => st.updates_done(result),
         Msg::StoreProduct(id, result) => st.store_product_done(id, result),
         Msg::StoreImage(url, shape, pixels) => st.store_image_done(url, shape, pixels),
@@ -161,6 +176,13 @@ pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, sta
         st.sample_download();
         st.check_free_games();
         st.check_updates();
+        // Login embutido: só enquanto não há sessão.
+        let login_visible = st.login_web.open && st.session.is_none();
+        if let Err(e) = st.login_web.tick(&ui, login_visible) {
+            st.login_web.open = false;
+            st.status = e;
+            changed = true;
+        }
         // A página web só aparece no checkout; a vitrine é nativa.
         let store_visible = st.store_open && st.storefront.web && st.session.is_some();
         if let Err(e) = st.store.tick(&ui, store_visible) {

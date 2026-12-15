@@ -328,7 +328,9 @@ export component SettingsDialog inherits Rectangle {
     in property <bool> notify-online;
     in property <bool> auto-claim;
     in property <bool> auto-update;
+    in property <int> download-limit-kb;
     callback dismissed();
+    callback set-download-limit(kb: int);
     callback toggle-auto-update();
     callback view-folder(index: int);
     callback add-folder();
@@ -413,6 +415,27 @@ export component SettingsDialog inherits Rectangle {
                             description: "O launcher confere versões novas ao abrir e a cada 3 horas, e põe as atualizações na fila. Só os arquivos que mudaram são baixados.";
                             on: root.auto-update;
                             toggled => { root.toggle-auto-update(); }
+                        }
+                        Text { text: "Limite de velocidade"; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-medium; }
+                        Text { text: "Útil para não travar a internet de casa enquanto baixa."; color: Theme.text-dim; font-size: Theme.font-sm; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-sm;
+                            for opt in [
+                                { kb: 0, label: "Sem limite" },
+                                { kb: 1024, label: "1 MB/s" },
+                                { kb: 5120, label: "5 MB/s" },
+                                { kb: 10240, label: "10 MB/s" },
+                                { kb: 25600, label: "25 MB/s" },
+                                { kb: 51200, label: "50 MB/s" },
+                            ]: Rectangle {
+                                width: chip-text.preferred-width + 2 * Theme.space-md;
+                                height: Theme.chip-height;
+                                border-radius: self.height / 2;
+                                background: root.download-limit-kb == opt.kb ? Theme.accent-strong : chip.has-hover ? Theme.highlighted : Theme.raised;
+                                chip-text := Text { text: opt.label; color: Theme.text; font-size: Theme.font-sm; }
+                                chip := TouchArea { mouse-cursor: pointer; clicked => { root.set-download-limit(opt.kb); } }
+                            }
                         }
                     }
                     if root.page == "notices": VerticalLayout {

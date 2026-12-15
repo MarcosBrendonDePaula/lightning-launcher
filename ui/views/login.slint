@@ -5,17 +5,50 @@ import { TextField } from "../components/text-field.slint";
 export component LoginView inherits Rectangle {
     in property <string> status;
     in property <bool> busy;
+    // Login embutido aberto: o Rust põe a página da Epic abaixo da faixa do topo.
+    in property <bool> web-login;
+    out property <length> web-top: Theme.login-web-header;
     callback open-login();
     callback submit-code(code: string);
+    callback start-web-login();
+    callback cancel-web-login();
 
-    function submit() {
-        root.submit-code(code.text);
-        code.text = "";
-    }
+    property <bool> show-manual;
 
     background: Theme.backdrop(self.width, self.height);
 
-    Rectangle {
+    // Faixa do topo durante o login embutido (a página da Epic ocupa o resto).
+    if root.web-login: Rectangle {
+        y: 0;
+        height: root.web-top;
+        background: Theme.chrome;
+        HorizontalLayout {
+            padding-left: Theme.space-xl;
+            padding-right: Theme.space-lg;
+            spacing: Theme.space-md;
+            Text {
+                text: "Entre na sua conta Epic — o Lightning termina o login sozinho";
+                color: Theme.text-muted;
+                font-size: Theme.font-md;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: cancel-text.preferred-width + 2 * Theme.space-lg;
+                    height: Theme.control-height;
+                    border-radius: Theme.radius-sm;
+                    background: cancel.has-hover ? Theme.highlighted : Theme.raised;
+                    cancel-text := Text { text: "Cancelar"; color: Theme.text; font-size: Theme.font-md; }
+                    cancel := TouchArea { mouse-cursor: pointer; clicked => { root.cancel-web-login(); } }
+                }
+            }
+        }
+    }
+
+    if !root.web-login: Rectangle {
         width: Theme.login-card-width;
         height: form.preferred-height;
         background: Theme.panel;
@@ -42,24 +75,47 @@ export component LoginView inherits Rectangle {
             }
             Rectangle { height: Theme.space-sm; }
             BigButton {
-                text: "Abrir login no navegador";
-                clicked => { root.open-login(); }
+                text: root.busy ? "Entrando…" : "Entrar com a Epic";
+                enabled: !root.busy;
+                clicked => { root.start-web-login(); }
             }
+            // Plano B: login no navegador externo, colando o código.
             Text {
-                text: "Depois cole aqui o texto que a página mostrar";
-                color: Theme.text-muted;
+                text: root.show-manual ? "Ocultar login pelo navegador" : "Prefere entrar pelo navegador?";
+                color: manual.has-hover ? Theme.text : Theme.focus-ring;
                 font-size: Theme.font-sm;
                 horizontal-alignment: center;
+                manual := TouchArea { mouse-cursor: pointer; clicked => { root.show-manual = !root.show-manual; } }
             }
-            code := TextField {
-                placeholder: "authorizationCode";
-                input-type: InputType.password;
-                accepted => { root.submit(); }
-            }
-            BigButton {
-                text: "Entrar";
-                enabled: code.text != "" && !root.busy;
-                clicked => { root.submit(); }
+            if root.show-manual: VerticalLayout {
+                spacing: Theme.space-md;
+                BigButton {
+                    text: "Abrir login no navegador";
+                    base: Theme.raised;
+                    clicked => { root.open-login(); }
+                }
+                Text {
+                    text: "Depois cole aqui o texto que a página mostrar";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-sm;
+                    horizontal-alignment: center;
+                }
+                code := TextField {
+                    placeholder: "authorizationCode";
+                    input-type: InputType.password;
+                    accepted(text) => {
+                        root.submit-code(text);
+                        self.text = "";
+                    }
+                }
+                BigButton {
+                    text: "Entrar";
+                    enabled: code.text != "" && !root.busy;
+                    clicked => {
+                        root.submit-code(code.text);
+                        code.text = "";
+                    }
+                }
             }
             Text {
                 text: root.status;

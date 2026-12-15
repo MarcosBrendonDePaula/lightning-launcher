@@ -17,12 +17,24 @@ use std::time::{Duration, Instant};
 const HISTORY: usize = 60;
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 
-/// Jogo esperando na fila: instalação nova ou atualização.
+/// O que um item da fila faz.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Install,
+    Update,
+    /// Verificar arquivos e baixar de novo só os estragados.
+    Repair,
+}
+
+/// Jogo esperando na fila.
 #[derive(Clone)]
 pub struct Pending {
     pub app: String,
     pub dir: PathBuf,
-    pub update: bool,
+    pub kind: Kind,
+    /// Pausado pelo usuário: fica na fila, mas não começa sozinho.
+    pub paused: bool,
 }
 
 pub struct Finished {
@@ -35,8 +47,10 @@ pub struct Finished {
 pub struct Downloads {
     /// Esperando a vez: jogo e pasta de destino.
     pub queue: VecDeque<Pending>,
-    /// O download atual é uma atualização (muda os textos e o aviso no fim).
-    pub current_update: bool,
+    /// Item que está baixando agora (para pausar e para os textos do fim).
+    pub current: Option<Pending>,
+    /// O cancelamento em curso é uma pausa: o item volta para a fila.
+    pub pausing: bool,
     pub finished: Vec<Finished>,
     pub page_open: bool,
     /// Velocidades recentes em bytes/s, da mais antiga para a mais nova.
@@ -68,13 +82,19 @@ fn eta_text(remaining: u64, speed: f64) -> String {
 impl State {
     /// Põe o jogo na fila; começa na hora se nada estiver baixando.
     pub fn enqueue_install(&mut self, app: String, dir: PathBuf) {
-        self.enqueue(Pending { app, dir, update: false });
+        self.enqueue(Pending { app, dir, kind: Kind::Install, paused: false });
     }
 
     /// Atualização: vai para a pasta onde o jogo já está.
     pub fn enqueue_update(&mut self, app: String) {
         let Some(dir) = self.installed.get(&app).map(|i| i.path.clone()) else { return };
-        self.enqueue(Pending { app, dir, update: true });
+        self.enqueue(Pending { app, dir, kind: Kind::Update, paused: false });
+    }
+
+    /// Verificar arquivos: confere cada arquivo pelo SHA-1 e repara os que estiverem errados.
+    pub fn enqueue_repair(&mut self, app: String) {
+        let Some(dir) = self.installed.get(&app).map(|i| i.path.clone()) else { return };
+        self.enqueue(Pending { app, dir, kind: Kind::Repair, paused: false });
     }
 
     fn enqueue(&mut self, item: Pending) {
@@ -91,10 +111,14 @@ impl State {
             return;
         }
         let Some(session) = self.session.clone() else { return };
-        let Some(Pending { app, dir, update }) = self.downloads.queue.pop_front() else { return };
-        let Some(game) = self.game(&app).cloned() else { return self.start_next_download() };
-        self.downloads.current_update = update;
+        // O primeiro da fila que não esteja pausado.
+        let Some(pos) = self.downloads.queue.iter().position(|p| !p.paused) else { return };
+        let Some(item) = self.downloads.queue.remove(pos) else { return };
+        let Some(game) = self.game(&item.app).cloned() else { return self.start_next_download() };
+        let (app, dir, kind) = (item.app.clone(), item.dir.clone(), item.kind);
+        self.downloads.current = Some(item);
         let progress = Arc::new(install::Progress::default());
+        progress.limit.store(self.settings.download_limit_kb * 1024, Ordering::Relaxed);
         self.job = Some((app.clone(), progress.clone()));
         self.downloads.history.clear();
         self.downloads.speed = 0.0;
@@ -102,16 +126,27 @@ impl State {
         self.downloads.last_sample = None;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = if update { install::update(&session, &game, &progress) } else { install::install(&session, &game, &dir, &progress) };
+            let result = match kind {
+                Kind::Install => install::install(&session, &game, &dir, &progress),
+                Kind::Update => install::update(&session, &game, &progress),
+                Kind::Repair => install::repair(&session, &game, &progress).map(|_| ()),
+            };
             let _ = tx.send(Msg::InstallDone(app, result));
         });
     }
 
     /// Chamado quando uma instalação termina (com sucesso, erro ou cancelada).
-    pub fn download_finished(&mut self, app: &str, result: &Result<(), String>) {
-        let verb = if self.downloads.current_update { "Atualizado" } else { "Instalado" };
+    pub fn download_finished(&mut self, app: &str, result: &Result<(), String>, phase: String) {
+        let kind = self.current_kind();
+        self.downloads.current = None;
+        let verb = match kind {
+            Kind::Install => "Instalado".to_string(),
+            Kind::Update => "Atualizado".to_string(),
+            // A fase final já diz se reparou algo ou se estava tudo certo.
+            Kind::Repair => phase,
+        };
         let detail = match result {
-            Ok(()) => self.installed.get(app).map_or(verb.into(), |i| format!("{verb} · {}", format::size(i.size))),
+            Ok(()) => self.installed.get(app).map_or(verb.clone(), |i| format!("{verb} · {}", format::size(i.size))),
             Err(e) => e.clone(),
         };
         self.downloads.finished.insert(0, Finished { app: app.to_string(), ok: result.is_ok(), detail });
@@ -167,12 +202,18 @@ impl State {
                 id: p.app.clone().into(),
                 title: self.game(&p.app).map_or(p.app.clone(), |g| g.title.clone()).into(),
                 image: self.covers.get(&p.app).cloned().unwrap_or_default(),
-                detail: match (p.update, self.sizes.get(&p.app)) {
-                    (true, _) => format!("ATUALIZAÇÃO · {}", p.dir.display()),
-                    (false, Some(Ok((download, _)))) => format!("{} · {}", format::size(*download), p.dir.display()),
-                    _ => p.dir.display().to_string(),
-                }
+                detail: format!(
+                    "{}{}",
+                    if p.paused { "PAUSADO · " } else { "" },
+                    match (p.kind, self.sizes.get(&p.app)) {
+                        (Kind::Update, _) => format!("ATUALIZAÇÃO · {}", p.dir.display()),
+                        (Kind::Repair, _) => format!("VERIFICAR ARQUIVOS · {}", p.dir.display()),
+                        (Kind::Install, Some(Ok((download, _)))) => format!("{} · {}", format::size(*download), p.dir.display()),
+                        _ => p.dir.display().to_string(),
+                    }
+                )
                 .into(),
+                paused: p.paused,
             })
             .collect();
         if d.queue_model.iter().ne(queue.iter().cloned()) {
@@ -224,6 +265,58 @@ impl State {
     pub fn clear_finished(&mut self) {
         self.downloads.finished.clear();
         self.rebuild_downloads();
+    }
+}
+
+// ---------- Pausar, retomar e limite ----------
+
+impl State {
+    pub fn current_kind(&self) -> Kind {
+        self.downloads.current.as_ref().map_or(Kind::Install, |p| p.kind)
+    }
+
+    /// Pausa o download atual: ele para e volta para o topo da fila, pausado.
+    /// Ao retomar, os arquivos já baixados são conferidos e só o resto é baixado.
+    pub fn pause_download(&mut self) {
+        if let Some((_, progress)) = &self.job {
+            self.downloads.pausing = true;
+            progress.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// O download parou por causa da pausa (chamado no lugar de `download_finished`).
+    pub fn download_paused(&mut self) {
+        self.downloads.pausing = false;
+        if let Some(mut item) = self.downloads.current.take() {
+            item.paused = true;
+            // Instalação pausada vira "instalar retomando"; o instalador detecta os arquivos.
+            self.downloads.queue.push_front(item);
+        }
+        self.downloads.history.clear();
+        self.downloads.speed = 0.0;
+        self.start_next_download();
+        self.rebuild_downloads();
+    }
+
+    pub fn resume_download(&mut self, app: &str) {
+        if let Some(p) = self.downloads.queue.iter_mut().find(|p| p.app == app) {
+            p.paused = false;
+        }
+        self.start_next_download();
+        self.rebuild_downloads();
+    }
+
+    /// Limite em KB/s (0 = sem limite); vale na hora para o download atual.
+    pub fn set_download_limit(&mut self, kb: u64) {
+        self.settings.download_limit_kb = kb;
+        self.settings.save();
+        if let Some((_, progress)) = &self.job {
+            progress.limit.store(kb * 1024, Ordering::Relaxed);
+        }
+    }
+
+    pub fn verify_game(&mut self, app: &str) {
+        self.enqueue_repair(app.to_string());
     }
 }
 
