@@ -649,6 +649,38 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// Procura na biblioteca um jogo com manifesto JSON e confere a leitura (não instala nada).
+    /// `cargo test live_json_manifest -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_json_manifest_in_library() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let mut seen = 0;
+        let mut library = crate::epic::cached_library();
+        // Começa pelo jogo já conhecido com manifesto JSON, para não baixar todos de novo.
+        library.sort_by_key(|g| g.title != "Cursed to Golf");
+        for g in library {
+            let Ok((m, _, raw)) = fetch_manifest(&s, &g) else { continue };
+            seen += 1;
+            let is_json = raw.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') || raw.starts_with(b"\xef\xbb\xbf");
+            if is_json {
+                println!("JSON: {} — versão {}, exe {}, {} arquivos, {} chunks, {} bytes, nível {}",
+                    g.title, m.build_version, m.launch_exe, m.files.len(), m.chunks.len(), m.install_size(), m.feature_level);
+                println!("exemplo de chunk: {}", m.chunk_path(&m.chunks[0]));
+                assert!(!m.files.is_empty() && !m.chunks.is_empty());
+                // Baixa e descompacta um pedaço de verdade, para provar que o caminho está certo.
+                let (_, bases, _) = fetch_manifest(&s, &g).unwrap();
+                let path = m.chunk_path(&m.chunks[0]);
+                let bytes = bases.iter().find_map(|b| client().get(format!("{b}/{path}")).send().ok()?.error_for_status().ok()?.bytes().ok()).expect("pedaço não encontrado na CDN");
+                let data = manifest::decode_chunk(&bytes).expect("pedaço inválido");
+                println!("pedaço baixado: {} bytes, descompactado: {} bytes", bytes.len(), data.len());
+                assert!(!data.is_empty());
+                return;
+            }
+        }
+        println!("nenhum manifesto JSON entre {seen} jogos");
+    }
+
     /// Monta uma `.egstore` com um manifesto real da Epic e confere a leitura (não registra nada).
     /// `cargo test live_egstore -- --ignored --nocapture`
     #[test]
