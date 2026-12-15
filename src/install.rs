@@ -408,9 +408,117 @@ pub fn launch(s: &Session, g: &Game) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- Importar jogos instalados por outro launcher ----------
+
+/// Registra um jogo que já está no disco (instalado pelo launcher oficial), sem baixar nada.
+fn register_existing(app: &str, dir: &Path, m: &Manifest, raw: &[u8]) {
+    let mut db = installed();
+    db.insert(
+        app.to_string(),
+        Installed {
+            path: dir.to_owned(),
+            launch_exe: m.launch_exe.clone(),
+            launch_command: m.launch_command.clone(),
+            version: m.build_version.clone(),
+            size: m.install_size(),
+        },
+    );
+    save_installed(&db);
+    save_manifest(app, raw);
+}
+
+/// Lê a pasta `.egstore` de uma instalação da Epic: o `.mancpn` diz qual é o jogo e o
+/// `.manifest` ao lado traz versão, executável e arquivos. Devolve o `appName`.
+fn import_egstore(game_dir: &Path) -> Option<String> {
+    let (app, m, raw) = read_egstore(game_dir)?;
+    register_existing(&app, game_dir, &m, &raw);
+    Some(app)
+}
+
+/// Só lê a `.egstore` (sem registrar nada): jogo, manifesto e bytes do manifesto.
+fn read_egstore(game_dir: &Path) -> Option<(String, Manifest, Vec<u8>)> {
+    let store = game_dir.join(".egstore");
+    let entries: Vec<PathBuf> = fs::read_dir(&store).ok()?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    let mancpn = entries.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mancpn")))?;
+    let info: serde_json::Value = serde_json::from_str(&fs::read_to_string(mancpn).ok()?).ok()?;
+    let app = info["AppName"].as_str()?.to_string();
+    // O manifesto tem o mesmo nome do .mancpn.
+    let raw = fs::read(mancpn.with_extension("manifest")).ok()?;
+    let m = manifest::parse(&raw).ok()?;
+    Some((app, m, raw))
+}
+
+/// Procura instalações da Epic dentro de `folder` (a própria pasta ou até 2 níveis abaixo).
+pub fn import_folder(folder: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut stack = vec![(folder.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        if let Some(app) = import_egstore(&dir) {
+            found.push(app);
+            continue;
+        }
+        if depth >= 2 {
+            continue;
+        }
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name() != ".egstore" {
+                    stack.push((e.path(), depth + 1));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Jogos registrados pelo launcher oficial antigo em `C:\ProgramData\Epic\...\Manifests\*.item`.
+pub fn import_legacy_launcher() -> Vec<String> {
+    let dir = PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
+    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
+    rd.flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("item")))
+        .filter_map(|e| {
+            let item: serde_json::Value = serde_json::from_str(&fs::read_to_string(e.path()).ok()?).ok()?;
+            let location = PathBuf::from(item["InstallLocation"].as_str()?);
+            import_egstore(&location)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_from_egstore_folder() {
+        // Instalação falsa: .mancpn + um manifesto mínimo válido não existe sem a Epic,
+        // então aqui só confere que uma pasta sem manifesto legível é ignorada.
+        let root = std::env::temp_dir().join(format!("lightning-import-{}", std::process::id()));
+        let store = root.join("Jogo").join(".egstore");
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join("abc.mancpn"), r#"{"AppName":"Teste","CatalogNamespace":"ns"}"#).unwrap();
+        fs::write(store.join("abc.manifest"), b"lixo").unwrap();
+        assert!(import_folder(&root).is_empty(), "manifesto inválido não deve virar instalação");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Monta uma `.egstore` com um manifesto real da Epic e confere a leitura (não registra nada).
+    /// `cargo test live_egstore -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_egstore_reads_real_manifest() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let g = crate::epic::cached_library().into_iter().find(|g| installed().contains_key(&g.app_name)).expect("nenhum jogo instalado");
+        let (_, _, raw) = fetch_manifest(&s, &g).expect("manifesto");
+        let root = std::env::temp_dir().join(format!("lightning-egstore-{}", std::process::id()));
+        fs::create_dir_all(root.join(".egstore")).unwrap();
+        fs::write(root.join(".egstore").join("X.manifest"), &raw).unwrap();
+        fs::write(root.join(".egstore").join("X.mancpn"), format!(r#"{{"AppName":"{}"}}"#, g.app_name)).unwrap();
+        let (app, m, _) = read_egstore(&root).expect("leitura da .egstore");
+        println!("{app}: versão {}, exe {}, {} arquivos", m.build_version, m.launch_exe, m.files.len());
+        assert_eq!(app, g.app_name);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     /// Só lê: baixa o manifesto do primeiro jogo instalado e confere os arquivos no disco.
     /// `cargo test live_verify -- --ignored --nocapture`

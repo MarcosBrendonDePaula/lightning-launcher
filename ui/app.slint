@@ -153,6 +153,7 @@ export component AppWindow inherits Window {
     callback open-libraries();
     callback close-libraries();
     callback add-library();
+    callback import-games();
     callback remove-library(index: int);
     callback set-default-library(index: int);
     callback view-library(index: int);
@@ -518,6 +519,7 @@ export component AppWindow inherits Window {
         dismissed => { root.close-libraries(); }
         view-folder(i) => { root.view-library(i); }
         add-folder => { root.add-library(); }
+        import-games => { root.import-games(); }
         remove-folder(i) => { root.remove-library(i); }
         make-default(i) => { root.set-default-library(i); }
         open-folder(i) => { root.open-library-folder(i); }

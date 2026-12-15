@@ -259,4 +259,25 @@ impl State {
         self.libraries.install_dialog = false;
         self.install_selected();
     }
+
+    /// Importa jogos que já estão no disco (instalados pelo launcher oficial): procura na
+    /// pasta escolhida e no registro do launcher antigo. Nada é baixado.
+    pub fn import_games(&mut self) {
+        let Some(folder) = rfd::FileDialog::new().set_title("Escolha a pasta onde estão os jogos da Epic").pick_folder() else { return };
+        let mut apps = crate::install::import_folder(&folder);
+        apps.extend(crate::install::import_legacy_launcher());
+        apps.sort();
+        apps.dedup();
+        self.installed = crate::install::installed();
+        self.rebuild_lists();
+        self.rebuild_libraries();
+        let names: Vec<String> = apps.iter().map(|a| self.game(a).map_or(a.clone(), |g| g.title.clone())).collect();
+        self.libraries.status = match names.len() {
+            0 => "Nenhum jogo da Epic encontrado nessa pasta (procuro a pasta .egstore de cada jogo).".into(),
+            1 => format!("Importado: {}", names[0]),
+            n => format!("{n} jogos importados: {}", names.join(", ")),
+        };
+        // Jogos importados podem estar desatualizados: confere já.
+        self.updates_checked = None;
+    }
 }

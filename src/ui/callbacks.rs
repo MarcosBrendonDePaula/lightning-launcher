@@ -132,6 +132,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     ui.on_open_libraries(on_state0(st, State::open_libraries));
     ui.on_close_libraries(on_state0(st, State::close_libraries));
     ui.on_add_library(on_state0(st, State::add_library));
+    ui.on_import_games(on_state0(st, State::import_games));
     ui.on_remove_library(on_state(st, |st, i: i32| st.remove_library(i as usize)));
     ui.on_set_default_library(on_state(st, |st, i: i32| st.set_default_library(i as usize)));
     ui.on_view_library(on_state(st, |st, i: i32| st.view_library(i as usize)));
