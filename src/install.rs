@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const ASSETS: &str = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/v2/platform/Windows";
-const WORKERS: usize = 16;
+/// Downloads em paralelo. Medido: de 16 para 32 ganha ~20%; acima disso quase nada.
+const WORKERS: usize = 32;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Installed {
@@ -285,6 +286,40 @@ fn record_install(g: &Game, dir: &Path, m: &Manifest, raw: &[u8]) {
     save_manifest(&g.app_name, raw);
 }
 
+/// Ordena as CDNs da mais rápida para a mais lenta, baixando `sample` de todas ao mesmo
+/// tempo (no máximo ~4 s). As que falham vão para o fim, mas continuam como reserva.
+fn rank_cdns(bases: &[String], sample: &[&str]) -> Vec<String> {
+    if bases.len() < 2 || sample.is_empty() {
+        return bases.to_vec();
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let mut scored: Vec<(f64, String)> = std::thread::scope(|sc| {
+        let handles: Vec<_> = bases
+            .iter()
+            .map(|base| {
+                sc.spawn(move || {
+                    let http = client();
+                    let start = std::time::Instant::now();
+                    let mut bytes = 0u64;
+                    for path in sample {
+                        if std::time::Instant::now() > deadline {
+                            break;
+                        }
+                        match http.get(format!("{base}/{path}")).timeout(std::time::Duration::from_secs(4)).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) {
+                            Ok(b) => bytes += b.len() as u64,
+                            Err(_) => return (0.0, base.clone()),
+                        }
+                    }
+                    (bytes as f64 / start.elapsed().as_secs_f64().max(0.001), base.clone())
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or((0.0, String::new()))).filter(|(_, b)| !b.is_empty()).collect()
+    });
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.into_iter().map(|(_, b)| b).collect()
+}
+
 /// Baixa e grava os arquivos marcados em `wanted` (índices de `m.files`).
 fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog: &Progress) -> Result<(), String> {
     // Cria os arquivos já com o tamanho final.
@@ -315,6 +350,11 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
 
     prog.total.store(work.iter().map(|w| w.2).sum(), Ordering::Relaxed);
     prog.done.store(0, Ordering::Relaxed);
+    // As CDNs da Epic variam muito (medido: CloudFront 43 MB/s, Akamai 3,6 MB/s na mesma
+    // conexão). Mede cada uma com alguns pedaços e usa a mais rápida primeiro.
+    prog.set_phase("Escolhendo o servidor mais rápido…");
+    let sample: Vec<&str> = work.iter().take(4).map(|w| w.0.as_str()).collect();
+    let bases = rank_cdns(bases, &sample);
     prog.set_phase("Baixando…");
 
     let queue = Arc::new(Mutex::new(work.into_iter()));
@@ -743,6 +783,79 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(installed().len(), before, "nada deveria ser registrado");
         assert!(baixado > 0);
+    }
+
+    /// Mede a velocidade de cada CDN e de quantidades de downloads paralelos, baixando
+    /// pedaços de verdade para a memória (nada é gravado). `cargo test live_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_bench_download() {
+        use std::sync::atomic::AtomicUsize;
+        use std::time::Instant;
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let g = crate::epic::cached_library().into_iter().find(|g| g.title.starts_with("A Game Of Thrones")).expect("jogo");
+        let (m, bases, _) = fetch_manifest(&s, &g).expect("manifesto");
+        let paths: Vec<String> = m.chunks.iter().map(|c| m.chunk_path(c)).collect();
+        let run = |base: &str, workers: usize, n: usize| -> f64 {
+            let next = AtomicUsize::new(0);
+            let bytes = AtomicU64::new(0);
+            let t = Instant::now();
+            std::thread::scope(|sc| {
+                for _ in 0..workers {
+                    sc.spawn(|| {
+                        let http = client();
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            if i >= n { return; }
+                            if let Ok(b) = http.get(format!("{base}/{}", paths[i % paths.len()])).send().and_then(|r| r.bytes()) {
+                                bytes.fetch_add(b.len() as u64, Ordering::Relaxed);
+                            }
+                        }
+                    });
+                }
+            });
+            bytes.load(Ordering::Relaxed) as f64 / t.elapsed().as_secs_f64() / 1_000_000.0
+        };
+        for b in &bases {
+            let host = b.split('/').nth(2).unwrap_or(b);
+            println!("CDN {host}: {:.1} MB/s (16 conexões, 48 pedaços)", run(b, 16, 48));
+        }
+        let best = bases[0].clone();
+        for w in [8, 16, 32, 64] {
+            println!("{w} conexões na primeira CDN: {:.1} MB/s", run(&best, w, 96));
+        }
+    }
+
+    /// A corrida entre CDNs põe a lenta no fim e a instalação completa é cronometrada
+    /// (pasta temporária, nada registrado). `cargo test live_cdn_race -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_cdn_race_and_full_install() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let g = crate::epic::cached_library().into_iter().find(|g| g.title.starts_with("A Game Of Thrones")).expect("jogo");
+        let (m, mut bases, _) = fetch_manifest(&s, &g).expect("manifesto");
+        // Pior caso: a Akamai (a mais lenta na medição) em primeiro.
+        bases.sort_by_key(|b| !b.contains("akamai"));
+        let sample: Vec<String> = m.chunks.iter().take(4).map(|c| m.chunk_path(c)).collect();
+        let refs: Vec<&str> = sample.iter().map(String::as_str).collect();
+        let t = std::time::Instant::now();
+        let ranked = rank_cdns(&bases, &refs);
+        println!("antes: {:?}", bases.iter().map(|b| b.split('/').nth(2).unwrap_or("")).collect::<Vec<_>>());
+        println!("depois ({:.1} s): {:?}", t.elapsed().as_secs_f64(), ranked.iter().map(|b| b.split('/').nth(2).unwrap_or("")).collect::<Vec<_>>());
+        assert!(!ranked[0].contains("akamai"), "a CDN lenta não deveria ficar em primeiro");
+
+        let dir = std::env::temp_dir().join(format!("lightning-full-{}", std::process::id()));
+        let before = installed();
+        let prog = Progress::default();
+        let t = std::time::Instant::now();
+        install(&s, &g, &dir, &prog).expect("instalar");
+        let secs = t.elapsed().as_secs_f64();
+        let total = prog.total.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        println!("instalação completa: {total:.0} MB em {secs:.1} s = {:.1} MB/s (incluindo descompactar e gravar)", total / secs);
+        // O teste não deve deixar rastro no registro de jogos instalados.
+        save_installed(&before);
+        let _ = fs::remove_file(manifest_path(&g.app_name));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Monta uma `.egstore` com um manifesto real da Epic e confere a leitura (não registra nada).
