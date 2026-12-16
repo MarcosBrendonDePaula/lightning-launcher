@@ -60,6 +60,10 @@ pub struct Progress {
     pub phase: Mutex<String>,
     /// Limite de download em bytes/s (0 = sem limite); pode mudar durante o download.
     pub limit: AtomicU64,
+    /// Bytes já gravados no disco (para o gráfico de disco).
+    pub written: AtomicU64,
+    /// Tipo do disco de destino ("SSD", "HDD" ou vazio enquanto não detectado).
+    pub storage: Mutex<String>,
     /// Limitador: início da medição, bytes desde então e o limite em vigor nela.
     window: Mutex<(Option<std::time::Instant>, u64, u64)>,
 }
@@ -289,6 +293,38 @@ fn record_install(g: &Game, dir: &Path, m: &Manifest, raw: &[u8]) {
     save_manifest(&g.app_name, raw);
 }
 
+/// Tipo do disco onde fica `dir`, pelo Windows: "SSD", "HDD" ou "" (desconhecido).
+/// `LIGHTNING_FORCE_HDD=1` força o modo HD mecânico (desenvolvimento).
+pub fn storage_class(dir: &Path) -> String {
+    if std::env::var_os("LIGHTNING_FORCE_HDD").is_some() {
+        return "HDD".into();
+    }
+    let Some(letter) = dir.to_string_lossy().chars().next().filter(|c| c.is_ascii_alphabetic()) else { return String::new() };
+    use std::os::windows::process::CommandExt;
+    let script = format!("(Get-Partition -DriveLetter {letter} | Get-Disk | Get-PhysicalDisk).MediaType");
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .output();
+    match out.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).as_deref() {
+        Some("SSD") => "SSD".into(),
+        Some("HDD") => "HDD".into(),
+        _ => String::new(),
+    }
+}
+
+/// Grava um pedaço já baixado nos arquivos de destino.
+fn write_targets(paths: &[PathBuf], tgts: &[Target], data: &[u8], prog: &Progress) -> Result<(), String> {
+    for t in tgts {
+        let piece = data.get(t.chunk_offset as usize..(t.chunk_offset + t.size) as usize).ok_or("pedaço fora do chunk")?;
+        let mut f = OpenOptions::new().write(true).open(&paths[t.file]).map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(t.file_offset)).map_err(|e| e.to_string())?;
+        f.write_all(piece).map_err(|e| e.to_string())?;
+        prog.written.fetch_add(piece.len() as u64, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 /// Cliente para pedaços: tempo limite por pedaço (como o "ms ceiling" do oficial), para
 /// um pedaço travado ir para a próxima CDN em vez de segurar a conexão.
 fn chunk_client() -> crate::epic::EpicClient {
@@ -476,12 +512,32 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
     let cdns = CdnPool::new(&bases);
     let gate = Gate::new();
     let finished = AtomicBool::new(false);
+    // HD mecânico: muitas gravações em paralelo fazem o braço do disco pular sem parar.
+    // Lá, os downloads continuam em paralelo, mas um escritor só grava, em fila.
+    let storage = storage_class(dir);
+    *prog.storage.lock().unwrap() = storage.clone();
+    let hdd = storage == "HDD";
+    let (to_writer, from_workers) = std::sync::mpsc::sync_channel::<(Vec<Target>, Vec<u8>)>(64);
+    let to_writer = hdd.then_some(to_writer);
     std::thread::scope(|sc| {
+        if hdd {
+            let (paths, error) = (paths.clone(), error.clone());
+            sc.spawn(move || {
+                for (tgts, data) in from_workers {
+                    if let Err(e) = write_targets(&paths, &tgts, &data, prog) {
+                        *error.lock().unwrap() = Some(e);
+                    }
+                }
+            });
+        } else {
+            drop(from_workers);
+        }
         // Controlador: ajusta quantas conexões ficam ativas conforme a velocidade e os erros.
         sc.spawn(|| gate.control(prog, &finished));
         let mut handles = Vec::new();
         for worker in 0..MAX_WORKERS {
             let (queue, error, paths, cdns, gate) = (queue.clone(), error.clone(), paths.clone(), &cdns, &gate);
+            let to_writer = to_writer.clone();
             handles.push(sc.spawn(move || {
                 let http = chunk_client();
                 loop {
@@ -500,15 +556,11 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
                     let res = (|| -> Result<(), String> {
                         let raw = cdns.fetch(&http, &path, gate)?;
                         let data = manifest::decode_chunk(&raw)?;
-                        for t in &tgts {
-                            let piece = data
-                                .get(t.chunk_offset as usize..(t.chunk_offset + t.size) as usize)
-                                .ok_or("pedaço fora do chunk")?;
-                            let mut f = OpenOptions::new().write(true).open(&paths[t.file]).map_err(|e| e.to_string())?;
-                            f.seek(SeekFrom::Start(t.file_offset)).map_err(|e| e.to_string())?;
-                            f.write_all(piece).map_err(|e| e.to_string())?;
+                        match &to_writer {
+                            // HDD: entrega para o escritor (a fila limitada segura a memória).
+                            Some(tx) => tx.send((tgts, data)).map_err(|_| "o escritor do disco parou".to_string()),
+                            None => write_targets(&paths, &tgts, &data, prog),
                         }
-                        Ok(())
                     })();
                     match res {
                         Ok(()) => {
@@ -526,6 +578,8 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
         for h in handles {
             let _ = h.join();
         }
+        // Fecha a fila: o escritor termina de gravar o que falta e sai.
+        drop(to_writer);
         finished.store(true, Ordering::Relaxed);
     });
 
@@ -1004,7 +1058,13 @@ mod tests {
         install(&s, &g, &dir, &prog).expect("instalar");
         let secs = t.elapsed().as_secs_f64();
         let total = prog.total.load(Ordering::Relaxed) as f64 / 1_000_000.0;
-        println!("instalação completa: {total:.0} MB em {secs:.1} s = {:.1} MB/s (incluindo descompactar e gravar)", total / secs);
+        let storage = prog.storage.lock().unwrap().clone();
+        println!("instalação completa ({storage}): {total:.0} MB em {secs:.1} s = {:.1} MB/s, {} MB gravados", total / secs, prog.written.load(Ordering::Relaxed) / 1_000_000);
+        // Tudo o que foi gravado tem que bater com o SHA-1 do manifesto.
+        let check = Progress::default();
+        let bad = verify(&m, &dir, &check).iter().filter(|b| **b).count();
+        println!("verificação: {bad} arquivo(s) com problema");
+        assert_eq!(bad, 0);
         // O teste não deve deixar rastro no registro de jogos instalados.
         save_installed(&before);
         let _ = fs::remove_file(manifest_path(&g.app_name));

@@ -43,6 +43,10 @@ export component DownloadsPage inherits Rectangle {
     in property <string> peak;
     in property <string> eta;
     in property <[float]> graph;
+    // Gravação no disco: curva, velocidade e tipo do disco (SSD/HDD).
+    in property <[float]> disk-graph;
+    in property <string> disk;
+    in property <string> storage;
     in property <[QueueItem]> queue;
     in property <[DoneItem]> done;
     callback cancel();
@@ -89,6 +93,27 @@ export component DownloadsPage inherits Rectangle {
                     }
                 }
             }
+            // Disco: segunda curva, em verde, na mesma escala (barras finas por cima da rede).
+            HorizontalLayout {
+                y: parent.height - self.height;
+                height: parent.height * 0.55;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                spacing: 2px;
+                alignment: stretch;
+                for v in root.disk-graph: VerticalLayout {
+                    alignment: end;
+                    Rectangle {
+                        height: max(0px, parent.height * v);
+                        background: transparent;
+                        Rectangle {
+                            y: 0;
+                            height: 2px;
+                            background: Theme.discount;
+                        }
+                    }
+                }
+            }
 
             VerticalLayout {
                 padding: Theme.space-xl;
@@ -100,6 +125,7 @@ export component DownloadsPage inherits Rectangle {
                     for stat in [
                         { label: "REDE", value: root.speed },
                         { label: "PICO", value: root.peak },
+                        { label: root.storage != "" ? "DISCO (" + root.storage + ")" : "DISCO", value: root.disk },
                     ]: VerticalLayout {
                         Text { text: stat.label; color: Theme.text-dim; font-size: Theme.font-xs; font-weight: Theme.weight-bold; letter-spacing: Theme.label-tracking; }
                         Text { text: root.active ? stat.value : "0 B/s"; color: Theme.text; font-size: Theme.font-md; font-weight: Theme.weight-bold; }

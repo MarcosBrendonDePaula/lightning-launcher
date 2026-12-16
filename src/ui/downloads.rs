@@ -60,6 +60,11 @@ pub struct Downloads {
     pub speed: f64,
     pub peak: f64,
     last_sample: Option<(Instant, u64)>,
+    /// Gravação no disco: velocidade atual, histórico e última amostra (bytes gravados).
+    pub disk_speed: f64,
+    pub disk_history: VecDeque<f64>,
+    last_written: u64,
+    pub disk_graph_model: Rc<VecModel<f32>>,
     pub queue_model: Rc<VecModel<QueueItem>>,
     pub done_model: Rc<VecModel<DoneItem>>,
     pub graph_model: Rc<VecModel<f32>>,
@@ -122,10 +127,7 @@ impl State {
         let progress = Arc::new(install::Progress::default());
         progress.limit.store(self.settings.download_limit_kb * 1024, Ordering::Relaxed);
         self.job = Some((app.clone(), progress.clone()));
-        self.downloads.history.clear();
-        self.downloads.speed = 0.0;
-        self.downloads.peak = 0.0;
-        self.downloads.last_sample = None;
+        self.clear_speed_graph();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let result = match kind {
@@ -163,6 +165,7 @@ impl State {
     pub fn sample_download(&mut self) {
         let Some((_, progress)) = &self.job else { return };
         let done = progress.done.load(Ordering::Relaxed);
+        let written = progress.written.load(Ordering::Relaxed);
         let now = Instant::now();
         let d = &mut self.downloads;
         match d.last_sample {
@@ -175,7 +178,21 @@ impl State {
                     d.history.pop_front();
                 }
                 d.last_sample = Some((now, done));
-                let peak = d.peak.max(1.0);
+                // Disco: bytes gravados no mesmo intervalo.
+                let secs = SAMPLE_EVERY.as_secs_f64();
+                d.disk_speed = written.saturating_sub(d.last_written) as f64 / secs;
+                d.last_written = written;
+                d.disk_history.push_back(d.disk_speed);
+                while d.disk_history.len() > HISTORY {
+                    d.disk_history.pop_front();
+                }
+                // As duas curvas usam a mesma escala, para dar para comparar rede e disco.
+                let peak = d.peak.max(d.disk_history.iter().cloned().fold(0.0, f64::max)).max(1.0);
+                let disk: Vec<f32> = (0..HISTORY.saturating_sub(d.disk_history.len()))
+                    .map(|_| 0.0)
+                    .chain(d.disk_history.iter().map(|s| (*s / peak) as f32))
+                    .collect();
+                d.disk_graph_model.set_vec(disk);
                 let bars: Vec<f32> = (0..HISTORY.saturating_sub(d.history.len()))
                     .map(|_| 0.0)
                     .chain(d.history.iter().map(|s| (*s / peak) as f32))
@@ -183,8 +200,17 @@ impl State {
                 d.graph_model.set_vec(bars);
             }
             Some(_) => {}
-            None => d.last_sample = Some((now, done)),
+            None => {
+                d.last_sample = Some((now, done));
+                d.last_written = written;
+            }
         }
+    }
+
+    /// Velocidade de gravação e o tipo do disco ("SSD", "HDD").
+    pub fn disk_stats(&self) -> (String, String) {
+        let storage = self.job.as_ref().map(|(_, p)| p.storage.lock().unwrap().clone()).unwrap_or_default();
+        (speed_text(self.downloads.disk_speed), storage)
     }
 
     pub fn download_stats(&self) -> (String, String, String) {
@@ -309,6 +335,10 @@ impl State {
         d.peak = 0.0;
         d.last_sample = None;
         d.graph_model.set_vec(Vec::<f32>::new());
+        d.disk_speed = 0.0;
+        d.disk_history.clear();
+        d.last_written = 0;
+        d.disk_graph_model.set_vec(Vec::<f32>::new());
     }
 
     pub fn resume_download(&mut self, app: &str) {

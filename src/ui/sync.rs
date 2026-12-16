@@ -141,6 +141,9 @@ fn sync_job(ui: &AppWindow, st: &State) {
     ui.set_job_speed(speed.into());
     ui.set_job_peak(peak.into());
     ui.set_job_eta(eta.into());
+    let (disk, storage) = st.disk_stats();
+    ui.set_job_disk(disk.into());
+    ui.set_job_storage(storage.into());
     ui.set_job_image(st.heroes.get(app).or_else(|| st.covers.get(app)).cloned().unwrap_or_default());
 }
 

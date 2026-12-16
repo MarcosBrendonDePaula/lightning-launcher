@@ -107,12 +107,15 @@ export component AppWindow inherits Window {
     in property <string> job-speed;
     in property <string> job-peak;
     in property <string> job-eta;
+    in property <string> job-disk;
+    in property <string> job-storage;
     in property <image> job-image;
     // Tela de downloads: fila, concluídos e gráfico de velocidade.
     in property <bool> downloads-open;
     in property <[QueueItem]> download-queue;
     in property <[DoneItem]> download-done;
     in property <[float]> download-graph;
+    in property <[float]> download-disk-graph;
     in property <int> queue-count;
     in property <bool> auto-update;
     in property <int> download-limit-kb;
@@ -380,6 +383,9 @@ export component AppWindow inherits Window {
             peak: root.job-peak;
             eta: root.job-eta;
             graph: root.download-graph;
+            disk-graph: root.download-disk-graph;
+            disk: root.job-disk;
+            storage: root.job-storage;
             queue: root.download-queue;
             done: root.download-done;
             cancel => { root.cancel(); }
