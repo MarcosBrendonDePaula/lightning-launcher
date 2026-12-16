@@ -76,21 +76,37 @@ pub fn user_agent() -> String {
     format!("EpicGamesLauncher/{OFFICIAL_LAUNCHER_VERSION}")
 }
 
-/// Cliente HTTP com os cabeçalhos do launcher oficial: User-Agent e um
-/// `X-Epic-Correlation-ID` novo (o oficial manda um por chamada, para rastrear erros).
-pub fn client() -> reqwest::blocking::Client {
-    let mut headers = reqwest::header::HeaderMap::new();
-    if let Ok(id) = correlation_id().parse() {
-        headers.insert("X-Epic-Correlation-ID", id);
+/// Cliente HTTP com os cabeçalhos do launcher oficial. Como no código da Epic, cada
+/// requisição sai com um `X-Epic-Correlation-ID` novo (um UUID v4), além do User-Agent.
+pub struct EpicClient(reqwest::blocking::Client);
+
+impl EpicClient {
+    fn with_id(&self, req: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+        req.header("X-Epic-Correlation-ID", correlation_id())
     }
-    reqwest::blocking::Client::builder()
-        .user_agent(user_agent())
-        .default_headers(headers)
-        .build()
-        .expect("http client")
+    pub fn get(&self, url: impl reqwest::IntoUrl) -> reqwest::blocking::RequestBuilder {
+        self.with_id(self.0.get(url))
+    }
+    pub fn post(&self, url: impl reqwest::IntoUrl) -> reqwest::blocking::RequestBuilder {
+        self.with_id(self.0.post(url))
+    }
+    pub fn put(&self, url: impl reqwest::IntoUrl) -> reqwest::blocking::RequestBuilder {
+        self.with_id(self.0.put(url))
+    }
+    pub fn patch(&self, url: impl reqwest::IntoUrl) -> reqwest::blocking::RequestBuilder {
+        self.with_id(self.0.patch(url))
+    }
+    pub fn delete(&self, url: impl reqwest::IntoUrl) -> reqwest::blocking::RequestBuilder {
+        self.with_id(self.0.delete(url))
+    }
 }
 
-/// UUID v4 aleatório (no formato que o oficial usa no X-Epic-Correlation-ID).
+pub fn client() -> EpicClient {
+    EpicClient(reqwest::blocking::Client::builder().user_agent(user_agent()).build().expect("http client"))
+}
+
+/// UUID v4 aleatório, gerado como no JavaScript da Epic (bytes aleatórios com a versão 4
+/// no byte 6 e a variante RFC 4122 no byte 8).
 fn correlation_id() -> String {
     use rand_core::{OsRng, RngCore};
     let mut b = [0u8; 16];
@@ -420,6 +436,16 @@ pub fn download_covers(games: &[Game]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn correlation_ids_are_uuid_v4_and_unique() {
+        let (a, b) = (correlation_id(), correlation_id());
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 36);
+        assert_eq!(&a[14..15], "4", "versão 4");
+        assert!("89ab".contains(&a[19..20]), "variante RFC 4122");
+        assert_eq!(a.matches('-').count(), 4);
+    }
 
     /// `cargo test live_dlc -- --ignored --nocapture`: conta DLCs da biblioteca real.
     #[test]
