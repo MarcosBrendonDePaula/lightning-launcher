@@ -64,6 +64,16 @@ pub fn run() -> Result<(), slint::PlatformError> {
             _ => {}
         }
     }
+    // Desenvolvimento: põe na fila a instalação de um jogo (pelo começo do título) numa
+    // pasta temporária e abre a tela de Downloads, para ver o fluxo real.
+    if let Ok(title) = std::env::var("FL_TEST_INSTALL") {
+        let mut st = state.borrow_mut();
+        if let Some(app) = st.games.iter().find(|g| g.title.starts_with(&title)).map(|g| g.app_name.clone()) {
+            let dir = std::env::temp_dir().join("lightning-ui-install");
+            st.enqueue_install(app, dir);
+            st.open_downloads();
+        }
+    }
     sync::sync(&ui, &mut state.borrow_mut());
 
     state.borrow_mut().tray = tray::Tray::create();

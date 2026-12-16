@@ -108,7 +108,7 @@ impl State {
         self.rebuild_downloads();
     }
 
-    fn start_next_download(&mut self) {
+    pub fn start_next_download(&mut self) {
         if self.job.is_some() {
             return;
         }
@@ -154,8 +154,7 @@ impl State {
             Err(e) => e.clone(),
         };
         self.downloads.finished.insert(0, Finished { app: app.to_string(), ok: result.is_ok(), detail });
-        self.downloads.history.clear();
-        self.downloads.speed = 0.0;
+        self.clear_speed_graph();
         self.start_next_download();
         self.rebuild_downloads();
     }
@@ -297,10 +296,19 @@ impl State {
             // Instalação pausada vira "instalar retomando"; o instalador detecta os arquivos.
             self.downloads.queue.push_front(item);
         }
-        self.downloads.history.clear();
-        self.downloads.speed = 0.0;
+        self.clear_speed_graph();
         self.start_next_download();
         self.rebuild_downloads();
+    }
+
+    /// Sem download em andamento, o gráfico e os números de velocidade zeram.
+    fn clear_speed_graph(&mut self) {
+        let d = &mut self.downloads;
+        d.history.clear();
+        d.speed = 0.0;
+        d.peak = 0.0;
+        d.last_sample = None;
+        d.graph_model.set_vec(Vec::<f32>::new());
     }
 
     pub fn resume_download(&mut self, app: &str) {

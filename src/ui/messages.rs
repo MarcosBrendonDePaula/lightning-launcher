@@ -24,6 +24,8 @@ fn handle(st: &mut State, msg: Msg) {
             st.status.clear();
             st.refresh_library();
             st.start_social();
+            // Downloads que entraram na fila antes do login começam agora.
+            st.start_next_download();
         }
         Msg::Library(games) => {
             st.finish_task();
