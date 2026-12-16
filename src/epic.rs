@@ -101,6 +101,18 @@ impl EpicClient {
     }
 }
 
+/// Mesmo cliente, com tempos limite de conexão e de requisição (downloads de pedaços).
+pub fn client_with_timeouts(connect: std::time::Duration, total: std::time::Duration) -> EpicClient {
+    EpicClient(
+        reqwest::blocking::Client::builder()
+            .user_agent(user_agent())
+            .connect_timeout(connect)
+            .timeout(total)
+            .build()
+            .expect("http client"),
+    )
+}
+
 pub fn client() -> EpicClient {
     EpicClient(reqwest::blocking::Client::builder().user_agent(user_agent()).build().expect("http client"))
 }

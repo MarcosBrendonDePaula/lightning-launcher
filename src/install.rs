@@ -11,8 +11,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const ASSETS: &str = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/v2/platform/Windows";
-/// Downloads em paralelo. Medido: de 16 para 32 ganha ~20%; acima disso quase nada.
-const WORKERS: usize = 32;
+/// Limites das conexões adaptativas (como o "Concurrency" do launcher oficial): começa em
+/// `START_WORKERS`, sobe enquanto a velocidade melhora e desce quando há erros.
+const MAX_WORKERS: usize = 48;
+const START_WORKERS: usize = 32;
+const MIN_WORKERS: usize = 4;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Installed {
@@ -286,6 +289,116 @@ fn record_install(g: &Game, dir: &Path, m: &Manifest, raw: &[u8]) {
     save_manifest(&g.app_name, raw);
 }
 
+/// Cliente para pedaços: tempo limite por pedaço (como o "ms ceiling" do oficial), para
+/// um pedaço travado ir para a próxima CDN em vez de segurar a conexão.
+fn chunk_client() -> crate::epic::EpicClient {
+    crate::epic::client_with_timeouts(std::time::Duration::from_secs(5), std::time::Duration::from_secs(20))
+}
+
+/// CDNs em ordem de preferência; a que falha acumula pontos e desce na lista.
+struct CdnPool {
+    order: Mutex<Vec<(String, u32)>>,
+}
+
+impl CdnPool {
+    fn new(bases: &[String]) -> Self {
+        Self { order: Mutex::new(bases.iter().map(|b| (b.clone(), 0)).collect()) }
+    }
+
+    fn snapshot(&self) -> Vec<String> {
+        self.order.lock().unwrap().iter().map(|(b, _)| b.clone()).collect()
+    }
+
+    /// Três falhas seguidas mandam a CDN para o fim da fila (o "CdnFailover" do oficial).
+    fn failed(&self, base: &str) {
+        let mut order = self.order.lock().unwrap();
+        if let Some(i) = order.iter().position(|(b, _)| b == base) {
+            order[i].1 += 1;
+            if order[i].1 >= 3 && i + 1 < order.len() {
+                let mut item = order.remove(i);
+                item.1 = 0;
+                order.push(item);
+            }
+        }
+    }
+
+    fn succeeded(&self, base: &str) {
+        if let Some(item) = self.order.lock().unwrap().iter_mut().find(|(b, _)| b == base) {
+            item.1 = 0;
+        }
+    }
+
+    /// Baixa o pedaço tentando as CDNs em ordem, por até 3 voltas.
+    fn fetch(&self, http: &crate::epic::EpicClient, path: &str, gate: &Gate) -> Result<Vec<u8>, String> {
+        let mut last = String::new();
+        for round in 0..3 {
+            for base in self.snapshot() {
+                match http.get(format!("{base}/{path}")).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) {
+                    Ok(b) => {
+                        self.succeeded(&base);
+                        return Ok(b.to_vec());
+                    }
+                    Err(e) => {
+                        let busy = e.status().is_some_and(|s| s.as_u16() == 429 || s.is_server_error());
+                        gate.error();
+                        self.failed(&base);
+                        last = e.to_string();
+                        // Servidor sobrecarregado: dá um respiro antes da próxima tentativa.
+                        if busy {
+                            std::thread::sleep(std::time::Duration::from_millis(500 * (round + 1) as u64));
+                        }
+                    }
+                }
+            }
+        }
+        Err(format!("falha ao baixar {path}: {last}"))
+    }
+}
+
+/// Quantas conexões podem baixar ao mesmo tempo, ajustado a cada segundo pela velocidade.
+struct Gate {
+    allowed: std::sync::atomic::AtomicUsize,
+    errors: std::sync::atomic::AtomicUsize,
+}
+
+impl Gate {
+    fn new() -> Self {
+        Self { allowed: std::sync::atomic::AtomicUsize::new(START_WORKERS), errors: std::sync::atomic::AtomicUsize::new(0) }
+    }
+
+    fn allowed(&self) -> usize {
+        self.allowed.load(Ordering::Relaxed)
+    }
+
+    fn error(&self) {
+        self.errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Sobe 4 conexões enquanto a velocidade cresce; corta 25% quando há erros e espera
+    /// dois ciclos antes de mexer de novo (o "cooldown").
+    fn control(&self, prog: &Progress, finished: &AtomicBool) {
+        let tick = std::time::Duration::from_secs(1);
+        let (mut last_done, mut last_speed, mut cooldown) = (prog.done.load(Ordering::Relaxed), 0f64, 0u32);
+        while !finished.load(Ordering::Relaxed) && !prog.cancel.load(Ordering::Relaxed) {
+            std::thread::sleep(tick);
+            let done = prog.done.load(Ordering::Relaxed);
+            let speed = done.saturating_sub(last_done) as f64 / tick.as_secs_f64();
+            last_done = done;
+            let errors = self.errors.swap(0, Ordering::Relaxed);
+            let now = self.allowed();
+            if errors > 0 {
+                self.allowed.store((now * 3 / 4).max(MIN_WORKERS), Ordering::Relaxed);
+                cooldown = 2;
+            } else if cooldown > 0 {
+                cooldown -= 1;
+            } else if speed > last_speed * 1.05 && now < MAX_WORKERS && prog.limit.load(Ordering::Relaxed) == 0 {
+                self.allowed.store((now + 4).min(MAX_WORKERS), Ordering::Relaxed);
+            }
+            last_speed = speed;
+        }
+    }
+}
+
 /// Ordena as CDNs da mais rápida para a mais lenta, baixando `sample` de todas ao mesmo
 /// tempo (no máximo ~4 s). As que falham vão para o fim, mas continuam como reserva.
 fn rank_cdns(bases: &[String], sample: &[&str]) -> Vec<String> {
@@ -360,33 +473,33 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
     let queue = Arc::new(Mutex::new(work.into_iter()));
     let error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let paths = Arc::new(paths);
-    let bases = Arc::new(bases.to_vec());
+    let cdns = CdnPool::new(&bases);
+    let gate = Gate::new();
+    let finished = AtomicBool::new(false);
     std::thread::scope(|sc| {
-        for _ in 0..WORKERS {
-            let (queue, error, paths, bases) = (queue.clone(), error.clone(), paths.clone(), bases.clone());
-            sc.spawn(move || {
-                let http = client();
+        // Controlador: ajusta quantas conexões ficam ativas conforme a velocidade e os erros.
+        sc.spawn(|| gate.control(prog, &finished));
+        let mut handles = Vec::new();
+        for worker in 0..MAX_WORKERS {
+            let (queue, error, paths, cdns, gate) = (queue.clone(), error.clone(), paths.clone(), &cdns, &gate);
+            handles.push(sc.spawn(move || {
+                let http = chunk_client();
                 loop {
                     if prog.cancel.load(Ordering::Relaxed) || error.lock().unwrap().is_some() {
                         return;
                     }
+                    // Conexões acima do limite atual ficam esperando a vez.
+                    if worker >= gate.allowed() {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        if queue.lock().unwrap().len() == 0 {
+                            return;
+                        }
+                        continue;
+                    }
                     let Some((path, tgts, csize)) = queue.lock().unwrap().next() else { return };
                     let res = (|| -> Result<(), String> {
-                        let mut last = String::new();
-                        let mut raw = None;
-                        // Tenta cada CDN, com algumas repetições.
-                        'outer: for _attempt in 0..3 {
-                            for b in bases.iter() {
-                                match http.get(format!("{b}/{path}")).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) {
-                                    Ok(x) => {
-                                        raw = Some(x);
-                                        break 'outer;
-                                    }
-                                    Err(e) => last = e.to_string(),
-                                }
-                            }
-                        }
-                        let data = manifest::decode_chunk(&raw.ok_or(format!("falha ao baixar {path}: {last}"))?)?;
+                        let raw = cdns.fetch(&http, &path, gate)?;
+                        let data = manifest::decode_chunk(&raw)?;
                         for t in &tgts {
                             let piece = data
                                 .get(t.chunk_offset as usize..(t.chunk_offset + t.size) as usize)
@@ -408,8 +521,12 @@ fn write_files(m: &Manifest, bases: &[String], dir: &Path, wanted: &[bool], prog
                         }
                     }
                 }
-            });
+            }));
         }
+        for h in handles {
+            let _ = h.join();
+        }
+        finished.store(true, Ordering::Relaxed);
     });
 
     if let Some(e) = error.lock().unwrap().take() {
@@ -657,6 +774,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failing_cdn_moves_to_the_end() {
+        let pool = CdnPool::new(&["a".to_string(), "b".to_string(), "c".to_string()]);
+        pool.failed("a");
+        pool.failed("a");
+        assert_eq!(pool.snapshot(), ["a", "b", "c"], "duas falhas ainda não rebaixam");
+        pool.failed("a");
+        assert_eq!(pool.snapshot(), ["b", "c", "a"], "a terceira falha manda para o fim");
+        pool.failed("b");
+        pool.succeeded("b");
+        pool.failed("b");
+        pool.failed("b");
+        assert_eq!(pool.snapshot()[0], "b", "um sucesso zera a contagem de falhas");
+    }
+
+    #[test]
     fn splits_user_arguments() {
         assert_eq!(split_args(r#"-dx11  -nosplash "-name=Meu Nome" "#), vec!["-dx11", "-nosplash", "-name=Meu Nome"]);
         assert!(split_args("   ").is_empty());
@@ -824,6 +956,27 @@ mod tests {
         for w in [8, 16, 32, 64] {
             println!("{w} conexões na primeira CDN: {:.1} MB/s", run(&best, w, 96));
         }
+    }
+
+    /// Troca de CDN de verdade: uma CDN inexistente em primeiro não impede o download, e
+    /// depois de 3 falhas ela desce para o fim. `cargo test live_cdn_failover -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_cdn_failover() {
+        let s = crate::epic::resume().and_then(|r| r.ok()).expect("sem sessão");
+        let g = crate::epic::cached_library().into_iter().find(|g| g.title.starts_with("A Game Of Thrones")).expect("jogo");
+        let (m, bases, _) = fetch_manifest(&s, &g).expect("manifesto");
+        let mut list = vec!["https://cdn-que-nao-existe.invalid/Builds".to_string()];
+        list.extend(bases);
+        let pool = CdnPool::new(&list);
+        let (gate, http) = (Gate::new(), chunk_client());
+        for c in m.chunks.iter().take(4) {
+            let data = pool.fetch(&http, &m.chunk_path(c), &gate).expect("deveria baixar pela próxima CDN");
+            assert!(manifest::decode_chunk(&data).is_ok());
+        }
+        let order = pool.snapshot();
+        println!("ordem depois: {:?}", order.iter().map(|b| b.split('/').nth(2).unwrap_or("")).collect::<Vec<_>>());
+        assert!(order.last().unwrap().contains("invalid"), "a CDN quebrada deveria estar no fim");
     }
 
     /// A corrida entre CDNs põe a lenta no fim e a instalação completa é cronometrada
