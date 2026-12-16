@@ -9,9 +9,9 @@ const LATEST: &str = "https://api.github.com/repos/MarcosBrendonDePaula/lightnin
 /// Link direto do Release (não passa pela API do GitHub nem pelo limite de consultas dela),
 /// publicado pelo workflow com versão, notas, link do exe e a assinatura Ed25519 dele.
 const LATEST_JSON: &str = "https://github.com/MarcosBrendonDePaula/lightning-launcher/releases/latest/download/latest.json";
-/// Chave pública que confere a assinatura do exe. Vazia = ainda sem chave configurada
-/// (atualiza como antes, sem conferir assinatura).
-const PUBLIC_KEY: &str = "";
+/// Chave pública que confere a assinatura do exe (a privada fica no segredo
+/// LIGHTNING_SIGNING_KEY do repositório). Atualização sem assinatura válida é descartada.
+const PUBLIC_KEY: &str = "5EoqOBV88xceDW8PPOzWx2ROYRirhtIsiSBkoQ9GkZI=";
 const ASSET: &str = "lightning-launcher.exe";
 
 /// O GitHub não é serviço da Epic: aqui o app se identifica como ele mesmo.
@@ -158,7 +158,6 @@ mod tests {
             let s: [u8; 64] = b64.decode(s).unwrap().try_into().unwrap();
             VerifyingKey::from_bytes(&k).unwrap().verify(bytes, &Signature::from_bytes(&s)).is_ok()
         };
-        println!("rust: {sig}");
         assert!(check(data, &sig));
         assert!(!check(b"MZ exe adulterado", &sig));
     }
