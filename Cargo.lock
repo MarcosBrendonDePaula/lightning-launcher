@@ -3138,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "lightning-launcher"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",

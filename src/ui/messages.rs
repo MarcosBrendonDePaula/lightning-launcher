@@ -194,16 +194,31 @@ fn handle(st: &mut State, msg: Msg) {
             st.refresh_groups();
         }
         Msg::Linked(Err(e)) => st.libraries.status = e,
-        Msg::SelfUpdate(Ok(Some((tag, url)))) => {
-            st.status = format!("Baixando o Lightning {tag}…");
+        Msg::SelfUpdate(Ok(Some(update))) => {
+            st.app_update_manual = false;
+            st.status = format!("Baixando o Lightning {}…", update.tag);
+            st.app_update_notes = update.notes.clone();
             let tx = st.tx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(Msg::SelfUpdateInstalled(crate::self_update::install(&url).map(|()| tag)));
+                let tag = update.tag.clone();
+                let _ = tx.send(Msg::SelfUpdateInstalled(crate::self_update::install(&update).map(|()| tag)));
             });
         }
-        Msg::SelfUpdate(_) => {}
+        Msg::SelfUpdate(Ok(None)) => {
+            if std::mem::take(&mut st.app_update_manual) {
+                st.status = format!("Você já está na versão mais recente ({}).", env!("CARGO_PKG_VERSION"));
+            }
+        }
+        Msg::SelfUpdate(Err(e)) => {
+            if std::mem::take(&mut st.app_update_manual) {
+                st.status = e;
+            }
+        }
         Msg::SelfUpdateInstalled(Ok(tag)) => {
-            st.notify("installed", format!("Lightning {tag} instalado"), "A versão nova vale na próxima vez que você abrir o app.".into(), super::notices::Target::FriendRequests);
+            st.app_update_ready = Some(tag.clone());
+            let notes = st.app_update_notes.lines().next().unwrap_or_default().to_string();
+            let body = if notes.is_empty() { "Clique em Reiniciar no topo para usar a versão nova.".to_string() } else { format!("{notes} — clique em Reiniciar no topo.") };
+            st.notify("installed", format!("Lightning {tag} pronto"), body, super::notices::Target::FriendRequests);
             st.status = format!("Lightning {tag} instalado: reabra para usar");
         }
         Msg::SelfUpdateInstalled(Err(e)) => st.status = e,
@@ -284,6 +299,7 @@ pub fn start_pump(ui: &AppWindow, st: Rc<RefCell<State>>, rx: Receiver<Msg>, sta
         st.sample_download();
         st.check_free_games();
         st.check_updates();
+        st.tick_app_update();
         // Login embutido: só enquanto não há sessão.
         let login_visible = st.login_web.open && st.session.is_none();
         if let Err(e) = st.login_web.tick(&ui, login_visible) {

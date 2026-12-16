@@ -32,10 +32,42 @@ jobs:
           name: lightning-launcher-windows
           path: target/release/lightning-launcher.exe
 
-      # Numa tag v*, publica o executável num Release do GitHub.
+      # Numa tag v*: assina o exe (Ed25519, chave no segredo LIGHTNING_SIGNING_KEY) e gera o
+      # latest.json que o app lê em releases/latest/download/latest.json (versão, notas, link e
+      # assinatura). O app só instala se a assinatura conferir com a chave pública embutida.
+      - name: Assinar e gerar latest.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          LIGHTNING_SIGNING_KEY: ${{ secrets.LIGHTNING_SIGNING_KEY }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $v = $tag.TrimStart('v')
+          git fetch --tags --force
+          $notes = (git for-each-ref "refs/tags/$tag" --format='%(contents)').Trim()
+          if (-not $notes) { $notes = (git log -1 --format=%s).Trim() }
+          $sig = ""
+          if ($env:LIGHTNING_SIGNING_KEY) {
+            $sig = node -e "const c=require('crypto'),fs=require('fs');const seed=Buffer.from(process.env.LIGHTNING_SIGNING_KEY.trim(),'base64');const der=Buffer.concat([Buffer.from('302e020100300506032b657004220420','hex'),seed]);const k=c.createPrivateKey({key:der,format:'der',type:'pkcs8'});process.stdout.write(c.sign(null,fs.readFileSync('target/release/lightning-launcher.exe'),k).toString('base64'))"
+            if (-not $sig) { throw "falha ao assinar o executável" }
+          } else {
+            Write-Warning "LIGHTNING_SIGNING_KEY não configurado: release sem assinatura"
+          }
+          $latest = [ordered]@{
+            version = $v
+            notes = $notes
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            url = "https://github.com/${{ github.repository }}/releases/download/$tag/lightning-launcher.exe"
+            signature = $sig
+          }
+          [System.IO.File]::WriteAllText("latest.json", ($latest | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+          Set-Content -Path notes.txt -Value $notes -Encoding utf8
+
       - name: Publicar Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/lightning-launcher.exe
-          generate_release_notes: true
+          files: |
+            target/release/lightning-launcher.exe
+            latest.json
+          body_path: notes.txt

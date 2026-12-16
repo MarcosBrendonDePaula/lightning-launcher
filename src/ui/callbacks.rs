@@ -109,6 +109,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         st.settings.quit_on_close = !st.settings.quit_on_close;
         st.settings.save();
     }));
+    ui.on_restart_app(on_state0(st, State::restart_app));
+    ui.on_check_app_update(on_state0(st, |st| st.check_app_update(true)));
     ui.on_toggle_self_update(on_state0(st, |st| {
         st.settings.no_self_update = !st.settings.no_self_update;
         st.settings.save();

@@ -261,6 +261,7 @@ export component TopBar inherits Rectangle {
     in property <bool> friends-open;
     in property <bool> auto-claim;
     in property <bool> maximized;
+    in property <string> app-update-ready;
     in property <bool> notify-online;
     in property <[NoticeItem]> notices;
     in property <int> notices-unread;
@@ -311,6 +312,7 @@ export component TopBar inherits Rectangle {
         {
             title: "Ajuda",
             entries: [
+                { id: "app-update", label: "Procurar atualizações" },
                 { id: "about", label: "Sobre o Lightning" },
             ],
         },
@@ -337,6 +339,23 @@ export component TopBar inherits Rectangle {
                         width: Theme.spinner-size;
                         height: Theme.spinner-size;
                         indeterminate: true;
+                    }
+                }
+                // Versão nova já baixada: um clique reinicia nela.
+                if root.app-update-ready != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: upd-text.preferred-width + 2 * Theme.space-md;
+                        height: Theme.chip-height;
+                        border-radius: self.height / 2;
+                        background: upd.has-hover ? Theme.accent : Theme.accent-strong;
+                        upd-text := Text {
+                            text: "Atualização " + root.app-update-ready + " pronta — Reiniciar";
+                            color: Theme.text-on-accent;
+                            font-size: Theme.font-sm;
+                            font-weight: Theme.weight-medium;
+                        }
+                        upd := TouchArea { mouse-cursor: pointer; clicked => { root.action("restart-app"); } }
                     }
                 }
                 NoticeBell {

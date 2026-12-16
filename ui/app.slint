@@ -122,6 +122,8 @@ export component AppWindow inherits Window {
     in property <bool> start-with-windows;
     in property <bool> close-to-tray;
     in property <bool> self-update;
+    // Versão nova do Lightning baixada (tag); vazio quando não há.
+    in property <string> app-update-ready;
     in property <[string]> linked-accounts;
     in property <[InfoItem]> parental-rules;
 
@@ -187,6 +189,8 @@ export component AppWindow inherits Window {
     callback toggle-start-with-windows();
     callback toggle-close-to-tray();
     callback toggle-self-update();
+    callback restart-app();
+    callback check-app-update();
     callback open-redeem();
     callback manage-linked();
     callback manage-parental();
@@ -284,6 +288,10 @@ export component AppWindow inherits Window {
             root.open-downloads();
         } else if action == "win-drag" || action == "win-min" || action == "win-max" || action == "win-close" {
             root.window-action(action);
+        } else if action == "app-update" {
+            root.check-app-update();
+        } else if action == "restart-app" {
+            root.restart-app();
         } else if action == "redeem" {
             root.open-redeem();
         } else if action == "settings" {
@@ -360,6 +368,7 @@ export component AppWindow inherits Window {
             friends-open: root.friends-open;
             auto-claim: root.auto-claim;
             maximized: root.window-maximized;
+            app-update-ready: root.app-update-ready;
             notify-online: root.notify-online;
             notices: root.notices;
             notices-unread: root.notices-unread;

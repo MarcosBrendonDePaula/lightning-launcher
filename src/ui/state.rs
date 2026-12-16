@@ -62,7 +62,7 @@ pub enum Msg {
     Parental(Result<Vec<crate::epic::ParentalRule>, String>),
     GroupCreated(Result<String, String>),
     /// Versão nova do Lightning publicada no GitHub (tag, link do executável).
-    SelfUpdate(Result<Option<(String, String)>, String>),
+    SelfUpdate(Result<Option<crate::self_update::Update>, String>),
     SelfUpdateInstalled(Result<String, String>),
     Error(String),
 }
@@ -122,6 +122,13 @@ pub struct State {
     pub tray: Option<super::tray::Tray>,
     /// Mostrar a janela de novo (veio da bandeja) no próximo ciclo.
     pub show_window: bool,
+    /// Versão nova do Lightning já baixada, esperando reiniciar (tag).
+    pub app_update_ready: Option<String>,
+    pub app_update_checked: Option<std::time::Instant>,
+    /// A checagem foi pedida pelo menu: responder mesmo quando não há versão nova.
+    pub app_update_manual: bool,
+    /// Notas da versão nova (do latest.json), para o aviso.
+    pub app_update_notes: String,
     /// Pedido para abrir/fechar o overlay (botão fechar dele ou atalho).
     pub overlay_toggle: bool,
     /// Contas vinculadas (plataforma, nome), carregadas ao abrir a página Conta.
@@ -180,6 +187,10 @@ impl State {
             offline: false,
             tray: None,
             show_window: false,
+            app_update_ready: None,
+            app_update_checked: None,
+            app_update_manual: false,
+            app_update_notes: String::new(),
             overlay_toggle: false,
             linked: Vec::new(),
             linked_model: Default::default(),
@@ -196,12 +207,7 @@ impl State {
 
     /// Mostra o que há em cache e tenta retomar a sessão salva.
     pub fn start(&mut self) {
-        if !self.settings.no_self_update {
-            let tx = self.tx.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(Msg::SelfUpdate(crate::self_update::check()));
-            });
-        }
+        self.check_app_update(false);
         self.rebuild_lists();
         self.load_covers();
         if epic::has_saved_session() {
@@ -422,6 +428,44 @@ impl State {
     /// O controle parental bloqueia o chat de texto ("ninguém")?
     pub fn text_chat_blocked(&self) -> bool {
         self.parental.iter().any(|r| r.namespace == "chat" && r.name == "text" && matches!(r.value.as_str(), Some("nobody" | "none")))
+    }
+
+    /// Procura versão nova do Lightning no GitHub (ao abrir, a cada 6 h ou pelo menu).
+    pub fn check_app_update(&mut self, manual: bool) {
+        if (!manual && self.settings.no_self_update) || self.app_update_ready.is_some() {
+            if manual && self.app_update_ready.is_some() {
+                self.status = "A versão nova já foi baixada: use \"Reiniciar\" no topo.".into();
+            }
+            return;
+        }
+        self.app_update_checked = Some(std::time::Instant::now());
+        self.app_update_manual = manual;
+        if manual {
+            self.status = "Procurando atualizações do Lightning…".into();
+        }
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::SelfUpdate(crate::self_update::check()));
+        });
+    }
+
+    /// Chamado pelo laço da janela: com o app aberto o dia todo, checa a cada 6 horas.
+    pub fn tick_app_update(&mut self) {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+        if self.app_update_checked.is_some_and(|t| t.elapsed() >= EVERY) {
+            self.check_app_update(false);
+        }
+    }
+
+    /// Fecha e reabre o Lightning já na versão nova (o executável foi trocado no disco).
+    pub fn restart_app(&mut self) {
+        if let Ok(exe) = std::env::current_exe() {
+            if std::process::Command::new(exe).spawn().is_ok() {
+                let _ = slint::quit_event_loop();
+                return;
+            }
+        }
+        self.status = "Não consegui reabrir sozinho; feche e abra o Lightning.".into();
     }
 
     pub fn toggle_favorite(&mut self, app: &str) {
