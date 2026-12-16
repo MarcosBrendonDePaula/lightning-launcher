@@ -44,8 +44,9 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $v = $tag.TrimStart('v')
           git fetch --tags --force
-          $notes = (git for-each-ref "refs/tags/$tag" --format='%(contents)').Trim()
-          if (-not $notes) { $notes = (git log -1 --format=%s).Trim() }
+          # O PowerShell devolve a saída do git como lista de linhas; junta num texto só.
+          $notes = ((git for-each-ref "refs/tags/$tag" --format='%(contents)') -join "`n").Trim()
+          if (-not $notes) { $notes = ((git log -1 --format=%s) -join "`n").Trim() }
           $sig = ""
           if ($env:LIGHTNING_SIGNING_KEY) {
             $sig = node -e "const c=require('crypto'),fs=require('fs');const seed=Buffer.from(process.env.LIGHTNING_SIGNING_KEY.trim(),'base64');const der=Buffer.concat([Buffer.from('302e020100300506032b657004220420','hex'),seed]);const k=c.createPrivateKey({key:der,format:'der',type:'pkcs8'});process.stdout.write(c.sign(null,fs.readFileSync('target/release/lightning-launcher.exe'),k).toString('base64'))"
